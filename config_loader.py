@@ -1,5 +1,6 @@
-import sys
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 try:
     import tomllib  # Python 3.11+ standard library
@@ -47,6 +48,30 @@ INQUIRY_USER_DATA = config.get("INQUIRY_USER_DATA", {})
 ENROLLMENT_DATA_API_PARAMS = config.get("ENROLLMENT_DATA_API_PARAMS", {})
 
 
+def _save_config(path: Path, config_data: dict) -> bool:
+    try:
+        import tomli_w
+    except ImportError:
+        print("Error: tomli_w not installed. Run: uv sync")
+        return False
+
+    try:
+        path = path.resolve(strict=True)
+        temp = NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with temp:
+                tomli_w.dump(config_data, temp)
+                temp.flush()
+                os.fsync(temp.fileno())
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+    except Exception as e:
+        print(f"Error writing config.toml: {e}")
+        return False
+    return True
+
+
 def add_course_to_config(label: str, profile_id: str, course_id: str) -> bool:
     """
     Add a course ID to the specified user's config.toml configuration.
@@ -59,12 +84,6 @@ def add_course_to_config(label: str, profile_id: str, course_id: str) -> bool:
     Returns:
         True if added successfully, False if failed (not found or already exists)
     """
-    try:
-        import tomli_w
-    except ImportError:
-        print("Error: tomli_w not installed. Run: uv sync")
-        return False
-
     config_path = Path("config.toml")
     if not config_path.exists():
         print("Error: config.toml not found.")
@@ -110,15 +129,10 @@ def add_course_to_config(label: str, profile_id: str, course_id: str) -> bool:
     course_ids.append(course_id)
     target_table["course_ids"] = course_ids
 
-    # Write back to TOML
-    try:
-        with open(config_path, "wb") as f:
-            tomli_w.dump(config_data, f)
-        print(f"✓ Successfully added course {course_id} to user '{label}', table '{profile_id}'")
-        return True
-    except Exception as e:
-        print(f"Error writing config.toml: {e}")
+    if not _save_config(config_path, config_data):
         return False
+    print(f"✓ Successfully added course {course_id} to user '{label}', table '{profile_id}'")
+    return True
 
 
 def list_user_configs() -> list[dict]:
@@ -160,12 +174,6 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
     Returns:
         True if created/added successfully, False otherwise
     """
-    try:
-        import tomli_w
-    except ImportError:
-        print("Error: tomli_w not installed. Run: uv sync")
-        return False
-
     config_path = Path("config.toml")
     if not config_path.exists():
         print("Error: config.toml not found.")
@@ -199,7 +207,7 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
             "course_ids": []
         }
         existing_user.setdefault("tables", []).append(new_table)
-        print(f"✓ Successfully added table '{profile_id}' to existing user '{label}'")
+        message = f"✓ Successfully added table '{profile_id}' to existing user '{label}'"
     else:
         # Create new user
         new_user = {
@@ -219,16 +227,12 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
         if "USER_CONFIGS" not in config_data:
             config_data["USER_CONFIGS"] = []
         config_data["USER_CONFIGS"].append(new_user)
-        print(f"✓ Successfully created user '{label}' with profileId '{profile_id}'")
+        message = f"✓ Successfully created user '{label}' with profileId '{profile_id}'"
 
-    # Write back to TOML
-    try:
-        with open(config_path, "wb") as f:
-            tomli_w.dump(config_data, f)
-        return True
-    except Exception as e:
-        print(f"Error writing config.toml: {e}")
+    if not _save_config(config_path, config_data):
         return False
+    print(message)
+    return True
 
 
 def add_courses_directly():
