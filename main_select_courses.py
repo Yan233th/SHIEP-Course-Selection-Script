@@ -1,16 +1,12 @@
 import asyncio
 import aiohttp
-import warnings
 from collections import deque
 from tqdm.asyncio import tqdm
-from urllib3.exceptions import InsecureRequestWarning
 
 from config import url, headers, data as base_data_payload, failed_words, error_words
 from config_loader import USER_CONFIGS
 
 from utils import ensure_session_active, build_connector
-
-warnings.simplefilter("ignore", InsecureRequestWarning)
 
 ENDLESS = False
 
@@ -36,7 +32,6 @@ async def attempt_single_course_selection(
         "params": user_params,
         "data": current_data_payload,
         "timeout": 1.5,
-        "ssl": False,  # disables SSL cert verification
         "allow_redirects": False,
     }
 

@@ -25,7 +25,6 @@ async def check(label: str, cookies: dict) -> CheckResult:
                 headers=headers,
                 cookies=cookies,
                 timeout=5,
-                ssl=False,
                 allow_redirects=False,
             ) as response:
                 if response.status != 200:

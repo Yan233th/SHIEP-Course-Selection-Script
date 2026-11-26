@@ -4,15 +4,11 @@ import os
 import aiohttp
 import json
 import re
-import warnings
-from urllib3.exceptions import InsecureRequestWarning
 
 from config import headers
 from config_loader import INQUIRY_USER_DATA, ENROLLMENT_DATA_API_PARAMS
 
 from utils import ensure_session_active, build_connector
-
-warnings.simplefilter("ignore", InsecureRequestWarning)
 
 
 def fix_nonstandard_json(data_str: str) -> str:
@@ -133,7 +129,6 @@ async def get_course_data(session: aiohttp.ClientSession, profile_id: str, inqui
             headers=headers,
             cookies=inquiry_cookies,
             timeout=10,
-            ssl=False,
             allow_redirects=False,
         ) as response:
             response.raise_for_status()
@@ -162,7 +157,6 @@ async def get_enrollment_data(session: aiohttp.ClientSession, inquiry_cookies: d
             cookies=inquiry_cookies,
             params=ENROLLMENT_DATA_API_PARAMS,
             timeout=10,
-            ssl=False,
             allow_redirects=False,
         ) as response:
             response.raise_for_status()

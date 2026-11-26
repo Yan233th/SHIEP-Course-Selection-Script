@@ -68,5 +68,5 @@ Commands are executed via `uv run main.py <command>`.
 - **Data Sanitization**: Built-in recovery for non-standard JSON responses from legacy endpoints.
 
 ## Maintenance and Safety
-- **SSL**: Verification is disabled by default to accommodate internal network certificate issues.
+- HTTPS requests verify the server certificate and hostname using the system trust store. If your campus uses a private CA, set `SSL_CERT_FILE` to the path of a trusted PEM CA bundle before starting the script.
 - **Termination**: Use `Ctrl+C` to stop the process safely.

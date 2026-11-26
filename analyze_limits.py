@@ -17,7 +17,7 @@ URLS = {
 async def hit(session, url):
     """Single request, returns whether rate-limited"""
     try:
-        async with session.get(url, headers=headers, cookies=INQUIRY_USER_DATA["cookies"], ssl=False, timeout=5) as resp:
+        async with session.get(url, headers=headers, cookies=INQUIRY_USER_DATA["cookies"], timeout=5) as resp:
             return "过快" in await resp.text() or resp.status == 503
     except Exception:
         return True
