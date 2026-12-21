@@ -38,7 +38,7 @@ def demo_config(origin):
 
 
 def make_target():
-    profiles = json.loads((ROOT / "courses.example.json").read_text())
+    profiles = json.loads(Path(__file__).with_name("courses.json").read_text(encoding="utf-8"))
     catalog = {c["id"]: c for courses in profiles.values() for c in courses}
     selected = set()
     transient_failures = set()
