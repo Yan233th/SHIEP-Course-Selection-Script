@@ -10,8 +10,10 @@ const receipts = {
   unavailable: '服务暂不可用', limited: '请求过快', unknown: '待确认', closed: '未开放', rejected: '被拒绝',
 };
 const tone = status => tones[status] ?? 'failed';
+const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
 const selected = new Set();
 const cells = [];
+const summaries = [];
 let plans = [], preview = false, detail = null, logLimit;
 
 function describe(item) {
@@ -41,13 +43,13 @@ function paint({cell, strip, dots}, item) {
   cell.dataset.tone = tone(item.status ?? 'queued');
   strip.title = describe(item);
   strip.setAttribute('aria-label', strip.title);
-  if (!dots || item.status === 'sending') return;
-  const offset = item.attempts - item.receipts.length;
+  if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
+  const offset = item.attempts - item.receipts.length - Number(item.status === 'sending');
   dots.replaceChildren();
   if (offset > 0) dots.append('+' + offset);
   item.receipts.forEach((code, i) => {
     const dot = el('i');
-    dot.dataset.tone = ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
+    dot.dataset.tone = receiptTone(code);
     dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (receipts[code] ?? '未选中');
     dots.append(dot);
   });
@@ -65,7 +67,9 @@ function groupBy(items, field) {
 function buildBoard(container, courses, live) {
   const elements = new Map();
   container.replaceChildren();
-  for (const [label, items] of groupBy(courses, 'label')) {
+  const accounts = groupBy(courses, 'label');
+  if (live) summaries.length = 0;
+  for (const [label, items] of accounts) {
     const block = el('section', 'account-block');
     const header = el('div', 'account-head');
     if (live) header.append(el('strong', '', label));
@@ -82,7 +86,9 @@ function buildBoard(container, courses, live) {
       check.append(box, label);
       header.append(check);
     }
-    header.append(el('span', 'note', items.length + ' 门'));
+    const count = el('span', 'note', items.length + ' 门');
+    if (live && accounts.size > 1) summaries.push({items, count});
+    header.append(count);
     block.append(header);
     for (const [profile, rows] of groupBy(items, 'profileId')) {
       const row = el('section', 'table-row');
@@ -157,7 +163,7 @@ function updateMode() {
     : '按课表交错提交，满员后不再重试。';
 }
 
-function showPreview(currentOnly = false) {
+function showPreview(scope) {
   if (running()) return showLive();
   preview = true;
   notice('run-message');
@@ -166,26 +172,34 @@ function showPreview(currentOnly = false) {
   plans = state.config.accounts.flatMap(coursesFor);
   selected.clear();
   for (const item of plans) {
-    if (!currentOnly || item.label === state.account?.label) selected.add(item.label);
+    if (!scope || scope.has(item.label)) selected.add(item.label);
   }
   buildBoard($('preview'), plans, false);
   updateSelection();
   updateMode();
 }
 
-function summary() {
-  const run = state.run;
-  const totals = {pending: 0, success: 0, failed: 0, unknown: 0, stopped: 0};
-  for (const item of run.courses) {
+function report(items, node) {
+  const totals = {pending: 0, success: 0, failed: 0, skipped: 0, unknown: 0, stopped: 0};
+  for (const item of items) {
     if (['queued', 'sending', 'retry', 'waiting'].includes(item.status)) totals.pending++;
     else if (item.status === 'stopped') totals.stopped++;
     else if (item.status === 'unknown') totals.unknown++;
     else if (tone(item.status) === 'success') totals.success++;
+    else if (!item.attempts) totals.skipped++;
     else totals.failed++;
   }
-  $('progress').textContent = meta('已选 ' + totals.success + ' / ' + run.courses.length,
+  const text = meta('已选 ' + totals.success + ' / ' + items.length,
     totals.pending ? '待处理 ' + totals.pending : '', totals.failed ? '未选中 ' + totals.failed : '',
+    totals.skipped ? '未提交 ' + totals.skipped : '',
     totals.unknown ? '待确认 ' + totals.unknown : '', totals.stopped ? '已停止 ' + totals.stopped : '');
+  if (node.textContent !== text) node.textContent = text;
+  return totals;
+}
+
+function summary() {
+  const totals = report(state.run.courses, $('progress'));
+  for (const {items, count} of summaries) report(items, count);
   if (totals.unknown) notice('run-message', '有回执无法确认。请到教务系统核对后再决定是否重新提交。', 'error');
   if ($('run-output').open) showLog();
 }
@@ -197,6 +211,22 @@ function showLog() {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+function updateLegend() {
+  const live = running();
+  const visible = new Set();
+  if (!live) {
+    for (const item of state.run.courses) {
+      visible.add(tone(item.status));
+      if ($('show-attempts').checked) for (const code of item.receipts) visible.add(receiptTone(code));
+    }
+  }
+  for (const node of document.querySelectorAll('.legend span')) {
+    node.hidden = !live && !visible.has(node.dataset.tone);
+    if (node.dataset.tone === 'waiting') node.textContent = live ? '排队' : '已停止';
+    if (node.dataset.tone === 'retry') node.textContent = live ? '等待重试' : '暂时失败';
+  }
+}
+
 function showLive() {
   const run = state.run;
   if (!run) return;
@@ -204,7 +234,7 @@ function showLive() {
   $('prepare').hidden = true;
   $('live').hidden = false;
   $('run-state').textContent = states[run.state];
-  document.querySelector('.legend [data-tone=waiting]').textContent = running() ? '排队' : '已停止';
+  updateLegend();
   $('run-time').textContent = meta(run.endless ? '持续抢课' : '普通选课',
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ' 开始'));
   buildBoard($('tasks'), run.courses, true);
@@ -238,9 +268,12 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   };
   $('endless').onchange = updateMode;
   $('last-run').onclick = showLive;
-  $('new-run').onclick = () => showPreview();
+  $('new-run').onclick = () => showPreview(new Set(state.run.courses.map(c => c.label)));
   $('detail').onclose = () => { detail = null; };
-  $('show-attempts').onchange = event => $('tasks').classList.toggle('no-dots', !event.target.checked);
+  $('show-attempts').onchange = event => {
+    $('tasks').classList.toggle('no-dots', !event.target.checked);
+    updateLegend();
+  };
   $('run-output').ontoggle = () => { if ($('run-output').open) showLog(); };
   $('check-all').onclick = () => task('run-message', '正在检查待选课程…', async () => {
     const courses = chosen();
@@ -302,7 +335,9 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
         logLimit = data.logLimit;
         if (state.run && (running() || !preview || old?.id !== state.run.id)) {
           if ($('confirm-run').open) $('confirm-run').close();
-          if ($('detail').open) $('detail').close();
+          const index = old?.id === state.run.id ? old.courses.indexOf(detail) : -1;
+          if ($('detail').open && index >= 0) showDetail(state.run.courses[index]);
+          else if ($('detail').open) $('detail').close();
           showLive();
         } else if (!state.run && old && state.config) showPreview();
         changed(wasRunning && !running());
@@ -325,7 +360,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     sync, connect, showPreview,
     visit() {
       if (running() || (state.run && !preview)) showLive();
-      else showPreview();
+      else showPreview(preview && plans.length ? new Set(selected) : null);
     },
   };
 }

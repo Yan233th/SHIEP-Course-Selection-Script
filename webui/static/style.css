@@ -156,7 +156,7 @@ dialog .buttons { margin-top: 24px; }
 .legend { margin-left: auto; gap: 6px 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend span::before, .attempts i { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
-.account-head { padding: 8px 0 10px; border-bottom: 1px solid var(--rule); }
+.account-head { flex-wrap: wrap; gap: 4px 16px; padding: 8px 0 10px; border-bottom: 1px solid var(--rule); }
 .account-head .check { font-weight: 650; font-size: 16px; }
 .account-block + .account-block { margin-top: 26px; }
 .account-block[data-disabled] .table-row { opacity: .58; }

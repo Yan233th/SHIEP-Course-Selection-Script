@@ -106,7 +106,7 @@ function route() {
     } else link.removeAttribute('aria-current');
   }
   if (page === 'run') {
-    if (currentOnly && !running()) board.showPreview(true);
+    if (currentOnly && !running()) board.showPreview(new Set([state.account?.label]));
     else board.visit();
   }
   if (page === 'courses') loadDemo();
