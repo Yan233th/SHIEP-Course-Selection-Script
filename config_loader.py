@@ -235,7 +235,7 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
     return True
 
 
-def add_courses_directly():
+def add_courses_directly(allowed_ids: set[str] | None = None):
     """
     Directly add known course IDs to config without querying.
     Use case: user already has course IDs from browser or previous query.
@@ -330,7 +330,12 @@ def add_courses_directly():
                 print("No course ID entered, please try again")
                 continue
 
-            # Add one by one (no validation, trust user input)
+            if allowed_ids is not None:
+                missing = [cid for cid in course_ids if cid not in allowed_ids]
+                if missing:
+                    print(f"Course ID(s) not found in current results: {', '.join(missing)}")
+                    continue
+
             success_count = 0
             for cid in course_ids:
                 if add_course_to_config(selected_label, selected_profile_id, cid):

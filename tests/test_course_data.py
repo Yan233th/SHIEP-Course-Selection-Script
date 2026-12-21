@@ -1,0 +1,47 @@
+import unittest
+
+from course_data import course_info, counts, filter_courses, parse_course_json, profile_ids
+from eams import EamsError, check_response, retry_after
+
+
+class CourseDataTests(unittest.TestCase):
+    def test_legacy_js_and_nested_punctuation(self):
+        rows = parse_course_json(
+            r"""var a = []; var lessonJSONs = [{id:123,name:'O\'Hare, "A:B"',teachers:'甲',credits:'2',
+                schedules:[{day:2}]}]; doNotEvaluate([])""",
+            list,
+        )
+        data = parse_course_json("var count = {123:{sc:'02',lc:5}};", dict)
+        row = course_info(rows[0], data)
+        self.assertEqual(row["name"], """O'Hare, "A:B" """.strip())
+        self.assertEqual(row["id"], "123")
+        self.assertEqual(row["enrolled"], 2)
+        self.assertEqual(row["limit"], 5)
+        self.assertEqual(filter_courses([row], "teacher=甲"), [row])
+        self.assertEqual(filter_courses([row], "HARE"), [row])
+
+    def test_unknown_enrollment(self):
+        for value in (None, -1, False, "N/A", "3.4"):
+            self.assertEqual(counts({"1": {"sc": value, "lc": "0"}}, 1), {"enrolled": None, "limit": 0})
+        self.assertEqual(counts({}, 1), {"enrolled": None, "limit": None})
+
+    def test_profiles(self):
+        self.assertEqual(profile_ids({"profileId": "123"}), ["123"])
+        self.assertEqual(profile_ids({"profileId": [8, 2, "8"]}), ["8", "2"])
+        self.assertEqual(profile_ids({"tables": [{"profileId": 1}]}), ["1"])
+
+    def test_login_and_throttle_are_distinct(self):
+        for status, text, code in [
+            (302, "", "expired"),
+            (200, '<input type="password">', "expired"),
+            (429, "", "limited"),
+            (200, "过快点击", "limited"),
+            (503, "", "unavailable"),
+            (500, "", "unknown"),
+            (200, "当前选课不开放", "closed"),
+        ]:
+            with self.assertRaises(EamsError) as caught:
+                check_response(status, text, 2, submitting=True)
+            self.assertEqual(caught.exception.code, code)
+        self.assertEqual(retry_after("12"), 12)
+        self.assertEqual(retry_after("invalid"), 0)
