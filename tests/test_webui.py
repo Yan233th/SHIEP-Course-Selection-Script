@@ -3,10 +3,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from eams import EamsError, Registrar
+from main_select_courses import Selection
 from webui import make_app
+from webui.runs import LOG_LIMIT
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -67,6 +71,29 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             projectId="1",
             semesterId="demo-term",
         )
+
+    async def test_idle_ui_and_static_assets_are_local(self):
+        with patch.object(Registrar, "request") as network:
+            async with TestClient(TestServer(make_app(self.path))) as client:
+                async with client.get("/api/config") as response:
+                    config = await response.json()
+                    self.assertFalse(config["demo"])
+                    self.assertEqual(config["accounts"], [])
+                for name in (
+                    "",
+                    "style.css",
+                    "app.js",
+                    "common.js",
+                    "board.js",
+                    "catalog.js",
+                    "settings.js",
+                ):
+                    async with client.get("/" + name) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+                        self.assertTrue(await response.read())
+                self.assertFalse(self.path.exists())
+            network.assert_not_called()
 
     async def test_origin_and_config_conflict(self):
         self.assertEqual((await self.client.get("/config.toml")).status, 404)
@@ -179,3 +206,24 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["courses"][0]["name"], "建筑与城市阅读")
         await self.post("config", action="network", projectId="1", semesterId="next", useProxy=False)
         self.assertFalse(self.config["accounts"][1]["tables"][0]["details"])
+
+    async def test_long_run_keeps_total_attempts_and_bounds_history(self):
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": "林同学", "profileId": "general", "course_ids": ["g4"]}],
+        )
+        attempts = LOG_LIMIT + 30
+        replies = [EamsError("full", "已满") for _ in range(attempts - 1)] + [("selected", "选课成功")]
+        with (
+            patch.object(Selection, "wait", AsyncMock(return_value=True)),
+            patch.object(Registrar, "select", side_effect=replies),
+        ):
+            await self.post("runs", status=201, labels=["林同学"], endless=True)
+            async with self.client.get("/api/events") as events:
+                run = (await self.event(events, "finished"))["run"]
+        self.assertEqual(len(run["log"]), LOG_LIMIT)
+        course = run["courses"][0]
+        self.assertEqual(course["attempts"], attempts)
+        self.assertEqual(len(course["receipts"]), 24)
+        self.assertEqual(course["receipts"][-1], "selected")
