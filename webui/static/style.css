@@ -124,7 +124,7 @@ aside { align-self: start; scroll-margin-top: 16px; }
 #settings-note { margin-bottom: 20px; }
 .account-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6em, 26%) auto; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
 .account-row strong { font-size: 16px; }
-form > label:not(.check), .fields label { display: block; font-size: 14px; }
+form label:not(.check) { display: block; font-size: 14px; }
 form label > span { color: var(--muted); font-size: 13px; margin-left: 5px; }
 form input:not([type=checkbox]), form select, textarea { width: 100%; margin-top: 6px; }
 textarea { resize: vertical; }

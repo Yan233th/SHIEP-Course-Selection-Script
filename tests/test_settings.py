@@ -68,6 +68,19 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), "existing = true")
         self.assertEqual(list(self.root.iterdir()), [self.path])
 
+    def test_proxy_validation_and_reuse(self):
+        form = dict(action="network", projectId="1", semesterId="2")
+        for address in ("", "bad", "socks5://a b:1080", "http://localhost:70000", "http://localhost"):
+            with self.subTest(address=address), self.assertRaises(ConfigError):
+                self.save(**form, useProxy=True, proxy=address)
+            self.assertFalse(self.path.exists())
+        address = "socks5://user:proxy-secret@localhost:1080"
+        self.save(**form, useProxy=True, proxy=address)
+        self.save(**form, useProxy=False)
+        view = self.save(**form, useProxy=True, proxy="")
+        self.assertNotIn("proxy-secret", json.dumps(view))
+        self.assertEqual(self.settings.read()[0]["proxies"]["all"], address)
+
     def test_plan_preserves_unrelated_fields_and_symlink(self):
         target = self.root / "real.toml"
         write_config(

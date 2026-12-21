@@ -158,7 +158,10 @@
           <label>学期 ID <span lang="en">semesterId</span><input name="semesterId" placeholder="用于查询余量"></label>
         </div>
         <label class="check"><input type="checkbox" name="useProxy">使用代理</label>
-        <label id="proxy-field" hidden>代理地址<input name="proxy" type="password" autocomplete="off"></label>
+        <div id="proxy-field" hidden>
+          <label>代理地址<input name="proxy" type="password" autocomplete="off" aria-describedby="proxy-hint"></label>
+          <p class="hint" id="proxy-hint"></p>
+        </div>
         <div class="buttons">
           <button class="primary" type="submit">保存设置</button>
           <p id="settings-status" class="notice" role="status"></p>

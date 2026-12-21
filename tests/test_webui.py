@@ -62,15 +62,34 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((await self.post("validate", label="A"))[0]["status"], "expired")
         await self.post("catalog", status=502, label="A")
-        await self.post(
-            "config",
-            action="network",
-            status=400,
-            useProxy=True,
-            proxy="http://localhost:9999",
-            projectId="1",
-            semesterId="demo-term",
-        )
+
+    async def test_demo_proxy_settings_are_temporary_and_never_proxy_loopback(self):
+        form = dict(action="network", projectId="1", semesterId="demo-term")
+        await self.post("config", status=400, **form, useProxy=True)
+        await self.post("config", **form, useProxy=True, proxy="http://localhost:9999")
+        view = await (await self.client.get("/api/config")).json()
+        self.assertTrue(view["useProxy"] and view["hasProxy"])
+        self.assertFalse(self.path.exists())
+        with patch("eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
+            self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
+            catalog = await self.post("catalog", label="林同学", profileId="general")
+            self.assertEqual(len(catalog["tables"]["general"]), 6)
+        await self.post("config", **form, useProxy=False)
+        self.assertFalse(self.config["useProxy"])
+        self.assertTrue(self.config["hasProxy"])
+        await self.post("config", **form, useProxy=True)
+        self.assertTrue(self.config["useProxy"])
+
+    async def test_campus_client_uses_configured_proxy_only_when_enabled(self):
+        address = "socks5://127.0.0.1:1080"
+        config = {"USE_PROXY": True, "proxies": {"all": address}}
+        user = {"cookies": {"JSESSIONID": "student", "SERVERNAME": "node"}}
+        with patch("eams.ProxyConnector.from_url", return_value=None) as connector:
+            async with Registrar(config, user):
+                connector.assert_called_once_with(address)
+            config["USE_PROXY"] = False
+            async with Registrar(config, user):
+                connector.assert_called_once()
 
     async def test_idle_ui_and_static_assets_are_local(self):
         with patch.object(Registrar, "request") as network:

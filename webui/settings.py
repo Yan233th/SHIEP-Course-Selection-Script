@@ -140,7 +140,7 @@ def update_account(config, data, *, inquiry):
             cookies[key] = value
 
 
-def update_network(config, data, demo):
+def update_network(config, data):
     term = config.setdefault("ENROLLMENT_DATA_API_PARAMS", {})
     for key in ("projectId", "semesterId"):
         value = field(data.get(key), optional=True)
@@ -148,27 +148,29 @@ def update_network(config, data, demo):
     enabled = data.get("useProxy")
     require(type(enabled) is bool)
     proxy = field(data.get("proxy", ""), optional=True)
-    require(not demo or not (enabled or proxy), "演示模式仅使用本机直连")
     if proxy:
         config.setdefault("proxies", {})["all"] = proxy
     if enabled or proxy:
+        address = config.get("proxies", {}).get("all", "")
+        require(isinstance(address, str) and address, "请填写 SOCKS5 或 HTTP 代理地址和端口")
         try:
-            url = urlsplit(config.get("proxies", {}).get("all", ""))
+            url = urlsplit(address)
             require(
                 url.scheme in {"socks5", "http"}
                 and url.hostname
                 and url.port
+                and not any(c.isspace() for c in address)
                 and not url.query
                 and not url.fragment
                 and url.path in ("", "/"),
-                "请填写有效的代理地址和端口",
+                "请填写有效的 SOCKS5 或 HTTP 代理地址和端口",
             )
         except ValueError as exc:
-            raise ConfigError("代理地址无效") from exc
+            raise ConfigError("代理地址或端口无效") from exc
     config["USE_PROXY"] = enabled
 
 
-def apply_edit(config, data, *, demo):
+def apply_edit(config, data):
     match data.get("action"):
         case "account" | "inquiry":
             update_account(config, data, inquiry=data["action"] == "inquiry")
@@ -179,7 +181,7 @@ def apply_edit(config, data, *, demo):
         case "remove-inquiry":
             config.pop("INQUIRY_USER_DATA", None)
         case "network":
-            update_network(config, data, demo)
+            update_network(config, data)
         case "plan":
             edits = data.get("edits")
             require(isinstance(edits, list) and edits, "没有待保存的修改")
@@ -225,7 +227,7 @@ class Settings:
 
     def save(self, data):
         config, _ = self.read(field(data.get("revision")))
-        apply_edit(config, data, demo=self.demo)
+        apply_edit(config, data)
         public_config(config)
         try:
             write_config(self.path, config)

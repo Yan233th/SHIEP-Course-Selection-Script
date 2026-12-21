@@ -4,15 +4,23 @@ const form = $('editor'), dialog = $('account-dialog'), network = $('network');
 const checks = new Map();
 let editing, inquiry;
 
+function showProxy() {
+  const {useProxy, proxy} = network.elements;
+  $('proxy-field').hidden = proxy.disabled = !useProxy.checked;
+  proxy.required = useProxy.checked && !state.config.hasProxy;
+}
+
 function fillNetwork() {
   const config = state.config;
   network.elements.projectId.value = config.projectId;
   network.elements.semesterId.value = config.semesterId;
   network.elements.useProxy.checked = config.useProxy;
-  network.elements.useProxy.disabled = config.demo;
   network.elements.proxy.value = '';
   network.elements.proxy.placeholder = config.hasProxy ? '已配置，留空保留原地址' : 'socks5://127.0.0.1:1080';
-  $('proxy-field').hidden = !config.useProxy;
+  $('proxy-hint').textContent = config.demo
+    ? '演示模式只暂存设置，模拟教务始终直连。'
+    : '填写运行脚本的机器能访问的 SOCKS5 或 HTTP 代理地址。';
+  showProxy();
 }
 
 function appendTable(table) {
@@ -147,17 +155,16 @@ export function initSettings({task, save, savePlan}) {
     writeAccount(data);
   };
 
-  network.elements.useProxy.onchange = () => {
-    $('proxy-field').hidden = !network.elements.useProxy.checked;
-  };
+  network.elements.useProxy.onchange = showProxy;
+  network.oninput = () => notice('settings-status');
   network.onsubmit = event => {
     event.preventDefault();
+    const data = Object.fromEntries(new FormData(network));
+    data.useProxy = network.elements.useProxy.checked;
     task('settings-status', '正在保存…', async () => {
-      const data = Object.fromEntries(new FormData(network));
-      data.useProxy = network.elements.useProxy.checked;
-      if (!data.useProxy) delete data.proxy;
       await save({action: 'network', ...data});
-      notice('settings-status', '已保存学期与网络设置');
+      notice('settings-status', state.config.demo ? '已暂存设置'
+        : data.useProxy ? '已保存，后续教务请求将使用代理' : '已保存，后续教务请求将直连');
     });
   };
 

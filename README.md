@@ -42,7 +42,7 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 - **Tables and courses** — Look for `profileId` or `electionProfile.id` in the course table URL or its requests in the Network panel. `course_ids` contains lesson IDs in priority order. A course number and a lesson ID are different fields.
 - **Inquiry** — `INQUIRY_USER_DATA` supports one profile ID or a list. The CLI uses this account for inquiry and counts, falling back to the first selection account. On the web, choose **独立查询账号** to query its catalog. When a profile differs, select the destination table explicitly.
 - **Counts** — Copy `projectId` and `semesterId` for the current term from the enrollment request in the Network panel. Missing or unavailable counts still allow course lookup.
-- **Network** — Leave `USE_PROXY` off for direct campus access. If your VPN provides a local proxy, enable it and specify its SOCKS5 or HTTP address. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
+- **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Demo settings are temporary and the local registrar always connects directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
 Saves replace the TOML file atomically and retain unrelated fields. The TOML writer removes comments and reformats the file. If another tab or the CLI changes the file, refresh before saving or starting a run. Do not commit `config.toml`.
 
