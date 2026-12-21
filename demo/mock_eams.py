@@ -168,7 +168,7 @@ async def main():
             for option, answers, expected in [
                 ("--validate", "", ["Valid cookies: 2"]),
                 ("--check", "", ["available courses: 1", "Unavailable courses: 1"]),
-                ("--inquire", "id=g1\nn\nn\nq\n", ["Enrolled: 34/40"]),
+                ("--inquire", "id=g1\ny\ncourses\nn\nq\n", ["Enrolled: 34/40", "Successfully exported 1"]),
                 (
                     "--start",
                     "",
@@ -180,6 +180,9 @@ async def main():
                     ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: 名额已满)"],
                 ),
                 ("--inquire", "\nn\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
+                ("--add", "1\ng2,g3\n", ["Successfully added 2/2"]),
+                ("--inquire", "id=g6\nn\ny\n1\ng6\nq\n", ["Successfully added 1/1"]),
+                ("--check", "", ["Total checked: 5", "available courses: 4"]),
             ]:
                 output = await cli(directory, option, answers)
                 if not all(s in output for s in expected):

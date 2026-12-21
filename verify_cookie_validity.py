@@ -1,4 +1,4 @@
-import asyncio
+from tqdm.asyncio import tqdm
 
 from config_loader import load_config
 from eams import validate_account
@@ -12,7 +12,9 @@ async def verify_cookie_validity():
     if not users:
         print("Cannot find any cookies.")
         return
-    results = await asyncio.gather(*(validate_account(config, user) for user in users))
+    results = await tqdm.gather(
+        *(validate_account(config, user) for user in users), desc="Checking accounts", disable=None
+    )
     for user, result in zip(users, results):
         print(f"[{result['status']}] {user.get('label', 'Inquiry')}: {result['message']}")
 

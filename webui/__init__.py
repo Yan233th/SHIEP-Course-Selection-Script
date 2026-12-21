@@ -1,6 +1,5 @@
 """Local-only web interface over the same registrar and scheduler as main.py."""
 
-import argparse
 import asyncio
 import re
 import tempfile
@@ -210,20 +209,12 @@ def make_app(path=Path("config.toml"), *, demo=False):
     return app
 
 
-def serve(args):
-    parser = argparse.ArgumentParser(prog="main.py --web")
-    parser.add_argument(
-        "--demo", action="store_true", help="Use isolated mock accounts and a local registrar"
-    )
-    parser.add_argument("--port", type=int, default=8765, help="Loopback port (default 8765)")
-    options = parser.parse_args(args)
-    if not 1 <= options.port <= 65535:
-        parser.error("port must be between 1 and 65535")
-    print("本地模拟教务 · 临时配置" if options.demo else "上海电力大学教务 · config.toml")
+def serve(*, demo, port):
+    print("本地模拟教务 · 临时配置" if demo else "上海电力大学教务 · config.toml")
     web.run_app(
-        make_app(demo=options.demo),
+        make_app(demo=demo),
         host="127.0.0.1",
-        port=options.port,
+        port=port,
         handler_cancellation=True,
         access_log=None,
     )
