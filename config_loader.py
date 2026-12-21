@@ -1,11 +1,9 @@
 import os
+import tomllib
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-try:
-    import tomllib  # Python 3.11+ standard library
-except ModuleNotFoundError:
-    import tomli as tomllib  # Fallback to tomli (unlikely for Python 3.12+ projects)
+import tomli_w
 
 
 def load_config() -> dict:
@@ -39,24 +37,23 @@ def _empty_config() -> dict:
     }
 
 
+def write_config(path: Path, config_data: dict):
+    """Create or replace a private TOML file. Keep existing symlinks intact."""
+    path = path.resolve(strict=path.is_symlink())
+    temp = NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temp:
+            tomli_w.dump(config_data, temp)
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def _save_config(path: Path, config_data: dict) -> bool:
     try:
-        import tomli_w
-    except ImportError:
-        print("Error: tomli_w not installed. Run: uv sync")
-        return False
-
-    try:
-        path = path.resolve(strict=True)
-        temp = NamedTemporaryFile(dir=path.parent, delete=False)
-        try:
-            with temp:
-                tomli_w.dump(config_data, temp)
-                temp.flush()
-                os.fsync(temp.fileno())
-            os.replace(temp.name, path)
-        finally:
-            Path(temp.name).unlink(missing_ok=True)
+        write_config(path, config_data)
     except Exception as e:
         print(f"Error writing config.toml: {e}")
         return False
@@ -259,7 +256,6 @@ def add_courses_directly(allowed_ids: set[str] | None = None):
                 return
 
             # Check if user already exists
-            import tomllib
             config_path = Path("config.toml")
             if config_path.exists():
                 with open(config_path, "rb") as f:
