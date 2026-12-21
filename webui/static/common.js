@@ -1,0 +1,73 @@
+export const $ = id => document.getElementById(id);
+export function el(tag, className = '', text = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+export function button(text, title, click) {
+  const node = el('button', 'link', text);
+  node.type = 'button';
+  node.title = title;
+  node.setAttribute('aria-label', title);
+  node.onclick = click;
+  return node;
+}
+
+export function notice(id, text = '', level = '') {
+  $(id).textContent = text;
+  $(id).dataset.level = level;
+}
+
+export const meta = (...parts) => parts.filter(v => v != null && v !== '').join('　·　');
+export const tableName = table => table.name || table.profileId;
+export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
+
+export const state = {
+  config: null, account: null, inquiry: false,
+  catalogs: new Map(), counts: new Map(), edits: new Map(),
+  run: null, connected: false, busy: false,
+};
+
+export const running = () => ['running', 'stopping'].includes(state.run?.state);
+export const source = () => state.inquiry ? null : state.account?.label;
+export const ids = table => state.edits.get(table)?.course_ids ?? table.course_ids;
+
+export function coursesFor(account) {
+  return account.tables.flatMap(table => ids(table).map(id => {
+    const profileId = table.profileId;
+    const row = state.catalogs.get(account.label)?.get(profileId)?.get(id)
+      ?? state.catalogs.get(null)?.get(profileId)?.get(id);
+    return {label: account.label, profileId, table: tableName(table), id, ...row};
+  }));
+}
+
+export function capacity(course) {
+  const {enrolled, limit} = state.counts.get(course.id) ?? course;
+  const left = enrolled == null || limit == null ? null : Math.max(0, limit - enrolled);
+  return {
+    left, enrolled, limit,
+    text: left === null ? '余量未知' : left ? '余 ' + left : '已满',
+    ratio: (enrolled ?? '—') + ' / ' + (limit ?? '—'),
+  };
+}
+
+export async function api(path, data) {
+  const opts = data === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({revision: state.config?.revision, ...data}),
+  };
+  const response = await fetch('/api/' + path, opts);
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(response.status === 500 ? '服务异常，请检查终端输出' : message || '请求失败');
+  }
+  return response.json();
+}
+
+export async function checkCounts(courses, options = {}) {
+  const ids = [...new Set(courses.map(row => row.id))];
+  const data = await api('check', {ids, ...options});
+  for (const [id, values] of Object.entries(data)) state.counts.set(id, values);
+}

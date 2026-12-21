@@ -1,0 +1,171 @@
+import {$, api, button, el, meta, notice, running, splitIds, state} from './common.js';
+
+const form = $('editor'), dialog = $('account-dialog'), network = $('network');
+const checks = new Map();
+let editing, inquiry;
+
+function fillNetwork() {
+  const config = state.config;
+  network.elements.projectId.value = config.projectId;
+  network.elements.semesterId.value = config.semesterId;
+  network.elements.useProxy.checked = config.useProxy;
+  network.elements.useProxy.disabled = config.demo;
+  network.elements.proxy.value = '';
+  network.elements.proxy.placeholder = config.hasProxy ? '已配置，留空保留原地址' : 'socks5://127.0.0.1:1080';
+  $('proxy-field').hidden = !config.useProxy;
+}
+
+function appendTable(table) {
+  const row = el('div');
+  const pid = el('input'), name = el('input');
+  pid.placeholder = '课表 ID';
+  pid.setAttribute('aria-label', '课表 ID');
+  pid.required = true;
+  pid.value = table?.profileId ?? '';
+  name.placeholder = '名称（可选）';
+  name.setAttribute('aria-label', '课表名称');
+  name.value = table?.name ?? '';
+  row.append(pid, name, button('移除', '移除这张课表', () => row.remove()));
+  $('tables').append(row);
+  return pid;
+}
+
+function openEditor(account, isInquiry) {
+  editing = account;
+  inquiry = isInquiry;
+  form.reset();
+  notice('edit-status');
+  $('editor-title').textContent = (editing ? '编辑' : '添加') + (inquiry ? '查询账号' : '选课账号');
+  form.elements.label.value = account?.label ?? (inquiry ? '查询账号' : '');
+  $('delete-account').hidden = !editing;
+  $('editor-tables').hidden = inquiry;
+  $('inquiry-profiles').hidden = !inquiry;
+  form.elements.profiles.value = account?.profiles?.join(' ') ?? '';
+  $('tables').replaceChildren();
+  if (!inquiry) {
+    for (const table of account?.tables ?? []) appendTable(table);
+    if (!$('tables').childElementCount) appendTable();
+  }
+  for (const key of ['JSESSIONID', 'SERVERNAME']) {
+    form.elements[key].placeholder = account?.configured ? '已配置，留空保留' : 'Cookie 值';
+  }
+  $('cookie-hint').textContent = state.config.demo
+    ? '演示环境只接受模拟账号，请勿填写真实 Cookie。'
+    : '仅填写对应的 Cookie 值。凭据写入服务器上的 config.toml，不回显。';
+  dialog.showModal();
+}
+
+export function initSettings({task, save}) {
+  function renderAccounts() {
+    const {accounts, inquiry} = state.config;
+    $('accounts').replaceChildren(...accounts.map(user => accountRow(user, false)));
+    $('inquiry').replaceChildren(...(inquiry ? [accountRow(inquiry, true)] : []));
+    $('add-inquiry').hidden = $('no-inquiry').hidden = !!inquiry;
+    $('no-accounts').hidden = !!accounts.length;
+  }
+
+  function accountRow(user, isInquiry) {
+    const label = isInquiry ? null : user.label;
+    const descriptions = isInquiry ? user.profiles : user.tables.map(t =>
+      t.name ? t.name + ' (' + t.profileId + ')' : t.profileId);
+    const row = el('div', 'account-row');
+    const info = el('div'), actions = el('div', 'buttons');
+    info.append(el('strong', '', user.label), el('p', 'meta',
+      descriptions.length ? '课表　' + descriptions.join('　/　') : '未设置课表'));
+    const result = checks.get(label);
+    const status = el('span', 'note', result?.message ?? (user.configured ? '尚未验证' : '缺少 Cookie'));
+    if (result) status.dataset.level = result.status === 'valid' ? 'success' : 'error';
+    actions.append(
+      button('验证', '验证' + user.label, () => validate({label})),
+      button('编辑', '编辑' + user.label, () => openEditor(user, isInquiry)),
+    );
+    row.append(info, status, actions);
+    return row;
+  }
+
+  function validate(payload) {
+    task('validation', '正在验证登录状态…', async () => {
+      const results = await api('validate', payload);
+      for (const result of results) checks.set(result.label, result);
+      renderAccounts();
+      const valid = results.filter(r => r.status === 'valid').length;
+      notice('validation', meta('验证完成', valid + ' / ' + results.length + ' 通过'));
+    });
+  }
+
+  function sync() {
+    const locked = state.busy || running();
+    for (const node of document.querySelectorAll('#settings-page button, #editor button')) {
+      node.disabled = locked;
+    }
+    $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
+    $('settings-note').textContent = running() ? '选课运行结束后即可修改设置。'
+      : state.edits.size ? '有未保存的待选课程，请先在课程目录里保存或撤销。'
+      : state.config.demo ? '本地演示用临时配置，服务重启后还原。请勿填写真实凭据。'
+      : '设置和待选课程保存到服务器上的 config.toml，命令行会读取同一份配置。';
+  }
+
+  function writeAccount(data) {
+    task('edit-status', '正在保存…', async () => {
+      await save(data);
+      dialog.close();
+      notice('validation', data.action.startsWith('remove') ? '已删除账号' : '已保存账号');
+    });
+  }
+
+  $('validate-all').onclick = () => validate({});
+  $('add-account').onclick = () => openEditor(null, false);
+  $('add-inquiry').onclick = () => openEditor(null, true);
+  $('add-table').onclick = () => appendTable().focus();
+  $('delete-account').onclick = () => {
+    if (confirm('删除“' + editing.label + '”的账号配置' + (inquiry ? '？' : '及全部待选课程？'))) {
+      writeAccount({action: inquiry ? 'remove-inquiry' : 'remove', label: editing.label});
+    }
+  };
+  dialog.onclose = () => form.reset();
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    data.action = inquiry ? 'inquiry' : 'account';
+    data.previous = editing?.label;
+    data.profiles = splitIds(data.profiles);
+    data.tables = Array.from($('tables').children, row => ({
+      profileId: row.children[0].value.trim(), name: row.children[1].value.trim(),
+    }));
+    const lost = editing?.tables?.filter(t =>
+      t.course_ids.length && !data.tables.some(row => row.profileId === t.profileId));
+    if (lost?.length) {
+      const count = lost.reduce((sum, t) => sum + t.course_ids.length, 0);
+      if (!confirm('移除或更改课表 ID 会同时移除 ' + count + ' 门待选课程。继续保存？')) return;
+      data.confirmRemoval = true;
+    }
+    writeAccount(data);
+  };
+
+  network.elements.useProxy.onchange = () => {
+    $('proxy-field').hidden = !network.elements.useProxy.checked;
+  };
+  network.onsubmit = event => {
+    event.preventDefault();
+    task('settings-status', '正在保存…', async () => {
+      const data = Object.fromEntries(new FormData(network));
+      data.useProxy = network.elements.useProxy.checked;
+      if (!data.useProxy) delete data.proxy;
+      await save({action: 'network', ...data});
+      notice('settings-status', '已保存学期与网络设置');
+    });
+  };
+
+  return {
+    sync,
+    render(action) {
+      if (!action || action === 'network') fillNetwork();
+      if (action !== 'plan') {
+        checks.clear();
+        notice('validation');
+        renderAccounts();
+      }
+      sync();
+    },
+  };
+}

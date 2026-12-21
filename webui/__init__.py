@@ -42,7 +42,7 @@ async def headers(request, response):
         {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer",
+            "Referrer-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; "
             "form-action 'self'; frame-ancestors 'none'",
         }
@@ -159,6 +159,8 @@ class Interface:
 
 
 async def asset(request):
+    if request.path == "/favicon.ico":
+        return web.Response(status=204)
     return web.FileResponse(STATIC / (request.match_info.get("name") or "index.html"))
 
 
@@ -172,7 +174,8 @@ def make_app(path=Path("config.toml"), *, demo=False):
     app.add_routes(
         [
             web.get("/", asset),
-            web.get(r"/{name:style\.css|app\.js|settings\.js|board\.js|common\.js}", asset),
+            web.get("/favicon.ico", asset),
+            web.get(r"/{name:style\.css|app\.js|catalog\.js|settings\.js|board\.js|common\.js}", asset),
             web.get("/api/config", ui.config),
             web.post("/api/config", ui.save),
             web.post("/api/{action:catalog|check|validate}", ui.query),
