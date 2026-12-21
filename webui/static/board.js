@@ -120,14 +120,14 @@ function chosen() {
 
 function sync() {
   const disabled = state.busy || running() || !chosen().length;
-  $('start').disabled = disabled || !state.connected;
+  $('start').disabled = disabled || !state.connected || !$('missing').hidden;
   $('submit-run').disabled = $('start').disabled;
   $('check-all').disabled = disabled;
   $('run-options').inert = $('preview').inert = state.busy;
   $('last-run').hidden = !state.run;
   $('stop').hidden = !running();
   $('stop').disabled = state.run?.state === 'stopping';
-  $('new-run').hidden = running();
+  $('new-run').hidden = running() || !state.config;
   $('run-link').toggleAttribute('data-running', running());
 }
 
@@ -145,10 +145,16 @@ function updateSelection() {
   $('all-accounts').indeterminate = count > 0 && count < labels.size;
   $('run-options').hidden = !plans.length;
   $('idle').hidden = !!plans.length;
+  const missing = state.config.accounts.filter(a => selected.has(a.label) && !a.configured);
+  $('missing').hidden = !missing.length;
+  $('missing-users').textContent = missing.map(a => a.label).join('、');
+  sync();
+}
+
+function updateMode() {
   $('mode-help').textContent = $('endless').checked
     ? '等待课表开放，满员后继续重试，直到选中或停止。'
     : '按课表交错提交，满员后不再重试。';
-  sync();
 }
 
 function showPreview(currentOnly = false) {
@@ -164,6 +170,7 @@ function showPreview(currentOnly = false) {
   }
   buildBoard($('preview'), plans, false);
   updateSelection();
+  updateMode();
 }
 
 function summary() {
@@ -229,7 +236,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     if (event.target.checked) for (const item of plans) selected.add(item.label);
     updateSelection();
   };
-  $('endless').onchange = updateSelection;
+  $('endless').onchange = updateMode;
   $('last-run').onclick = showLive;
   $('new-run').onclick = () => showPreview();
   $('detail').onclose = () => { detail = null; };
@@ -297,7 +304,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
           if ($('confirm-run').open) $('confirm-run').close();
           if ($('detail').open) $('detail').close();
           showLive();
-        } else if (!state.run && old) showPreview();
+        } else if (!state.run && old && state.config) showPreview();
         changed(wasRunning && !running());
         return;
       }

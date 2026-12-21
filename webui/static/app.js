@@ -55,7 +55,7 @@ function savePlan() {
   return save({action: 'plan', edits: [...state.edits.values()]});
 }
 
-const settings = initSettings({task, save});
+const settings = initSettings({task, save, savePlan});
 const catalog = initCatalog({
   task, savePlan, edited: sync,
   discard() {
@@ -71,6 +71,11 @@ const catalog = initCatalog({
 const board = initBoard({
   task, savePlan, refreshCounts: () => catalog.redraw(false),
   changed(ended) {
+    if (!state.config) {
+      // A broken TOML file must not prevent stopping a running selection.
+      $('run-page').hidden = !state.run;
+      return;
+    }
     sync();
     if (ended) {
       for (const course of state.run?.courses ?? []) {
@@ -79,8 +84,14 @@ const board = initBoard({
       catalog.redraw(false);
       notice('catalog-status', '选课已结束，点击「刷新余量」查看最新人数。');
     }
+    loadDemo();
   },
 });
+
+function loadDemo() {
+  if (state.config.demo && state.connected && !running() && !state.busy && state.account &&
+      !$('courses-page').hidden && !state.catalogs.size) catalog.query();
+}
 
 function route() {
   const section = location.hash.slice(1);
@@ -98,6 +109,7 @@ function route() {
     if (currentOnly && !running()) board.showPreview(true);
     else board.visit();
   }
+  if (page === 'courses') loadDemo();
   currentOnly = false;
   window.scrollTo(0, 0);
 }
@@ -115,8 +127,7 @@ try {
   update(await api('config'));
   window.addEventListener('hashchange', route);
   route();
-  board.connect();
-  if (state.config.demo && !$('courses-page').hidden && state.account) await catalog.query();
 } catch (error) {
   notice('fatal', '无法初始化页面。' + error.message, 'error');
 }
+board.connect();

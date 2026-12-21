@@ -88,6 +88,9 @@
         <label class="check"><input id="endless" type="checkbox">持续抢课</label>
         <span class="note" id="mode-help"></span>
       </div>
+      <p id="missing" class="notice" hidden>
+        <span id="missing-users"></span> 尚未配置 Cookie。<a href="#settings">去填写</a>
+      </p>
       <div id="preview"></div>
       <p class="empty" id="idle">还没有待选课程。<a href="#courses">去选课程</a></p>
       <details id="availability" hidden>
@@ -123,7 +126,10 @@
   </main>
 
   <main id="settings-page" aria-label="账号与设置" hidden>
-    <p class="notice" id="settings-note"></p>
+    <p class="notice" id="settings-note">
+      <span id="config-hint"></span>
+      <button class="link" id="save-pending" hidden>保存待选</button>
+    </p>
     <section aria-labelledby="account-title">
       <div class="section-head">
         <h2 id="account-title">选课账号</h2>

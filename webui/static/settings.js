@@ -55,7 +55,7 @@ function openEditor(account, isInquiry) {
   dialog.showModal();
 }
 
-export function initSettings({task, save}) {
+export function initSettings({task, save, savePlan}) {
   function renderAccounts() {
     const {accounts, inquiry} = state.config;
     $('accounts').replaceChildren(...accounts.map(user => accountRow(user, false)));
@@ -96,11 +96,12 @@ export function initSettings({task, save}) {
   function sync() {
     const locked = state.busy || running();
     for (const node of document.querySelectorAll('#settings-page button, #editor button')) {
-      node.disabled = locked;
+      node.disabled = locked && !node.hasAttribute('data-close');
     }
     $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
-    $('settings-note').textContent = running() ? '选课运行结束后即可修改设置。'
-      : state.edits.size ? '有未保存的待选课程，请先在课程目录里保存或撤销。'
+    $('save-pending').hidden = !state.edits.size || running();
+    $('config-hint').textContent = running() ? '选课运行结束后即可修改设置。'
+      : state.edits.size ? '修改设置前，请先保存待选课程。'
       : state.config.demo ? '本地演示用临时配置，服务重启后还原。请勿填写真实凭据。'
       : '设置和待选课程保存到服务器上的 config.toml，命令行会读取同一份配置。';
   }
@@ -114,6 +115,10 @@ export function initSettings({task, save}) {
   }
 
   $('validate-all').onclick = () => validate({});
+  $('save-pending').onclick = () => task('validation', '正在保存…', async () => {
+    await savePlan();
+    notice('validation', '已保存待选课程');
+  });
   $('add-account').onclick = () => openEditor(null, false);
   $('add-inquiry').onclick = () => openEditor(null, true);
   $('add-table').onclick = () => appendTable().focus();
