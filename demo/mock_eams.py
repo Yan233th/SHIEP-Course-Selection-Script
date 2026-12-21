@@ -16,6 +16,25 @@ COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
 
 
 ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-student-2"}}
+TERM = {"projectId": "1", "semesterId": "demo-term"}
+
+
+def demo_config(origin):
+    return {
+        "EAMS_ORIGIN": origin,
+        "USER_CONFIGS": [
+            {
+                "label": label,
+                "cookies": cookies,
+                "tables": [
+                    {"profileId": "general", "name": "通识选修", "course_ids": []},
+                    {"profileId": "major", "name": "专业选修", "course_ids": []},
+                ],
+            }
+            for label, cookies in ACCOUNTS.items()
+        ],
+        "ENROLLMENT_DATA_API_PARAMS": TERM,
+    }
 
 
 def make_target():
@@ -57,7 +76,7 @@ def make_target():
         return web.Response(text="var lessonJSONs = " + json.dumps(rows, ensure_ascii=False) + ";")
 
     async def counts(request):
-        if dict(request.query) != {"projectId": "1", "semesterId": "demo-term"}:
+        if dict(request.query) != TERM:
             raise web.HTTPBadRequest()
         return web.json_response(
             {c["id"]: {"sc": c["enrolled"], "lc": c["limit"]} for c in catalog.values()}
@@ -136,7 +155,7 @@ async def main():
             config = {
                 "EAMS_ORIGIN": str(target.make_url("/")).rstrip("/"),
                 "INQUIRY_USER_DATA": {"profileId": ["general"], "cookies": COOKIES},
-                "ENROLLMENT_DATA_API_PARAMS": {"projectId": "1", "semesterId": "demo-term"},
+                "ENROLLMENT_DATA_API_PARAMS": TERM,
                 "USER_CONFIGS": [
                     {
                         "label": "Demo",

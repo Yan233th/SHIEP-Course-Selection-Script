@@ -1,0 +1,155 @@
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from webui import make_app
+
+
+class WebTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        self.client = await self.enterAsyncContext(TestClient(TestServer(make_app(self.path, demo=True))))
+        self.origin = str(self.client.make_url("/")).rstrip("/")
+        self.config = await (await self.client.get("/api/config")).json()
+
+    async def post(self, path, status=200, **data):
+        payload = {"revision": self.config["revision"], **data}
+        async with self.client.post(
+            "/api/" + path, json=payload, headers={"Origin": self.origin}
+        ) as response:
+            text = await response.text()
+            self.assertEqual(response.status, status, text)
+            self.assertNotIn("demo-student", text)
+            self.assertNotIn("demo-node", text)
+            if status >= 400:
+                return text
+            result = json.loads(text)
+            if path == "config":
+                self.config = result
+            return result
+
+    async def event(self, response, state=None):
+        async with asyncio.timeout(6):
+            while True:
+                raw = await response.content.readuntil(b"\n\n")
+                self.assertTrue(raw.startswith(b"data: "), raw)
+                self.assertNotIn(b"demo-student", raw)
+                data = json.loads(raw[6:])
+                if state is None or data.get("run", {}).get("state") == state:
+                    return data
+
+    async def test_single_and_batch_validation_without_disclosing_cookies(self):
+        self.assertTrue(self.config["demo"])
+        self.assertFalse(self.path.exists())
+        self.assertNotIn("demo-student", json.dumps(self.config))
+        results = await self.post("validate")
+        self.assertEqual([row["status"] for row in results], ["valid", "valid"])
+        await self.post(
+            "config",
+            action="account",
+            label="A",
+            tables=[{"profileId": "general"}],
+            JSESSIONID="wrong",
+            SERVERNAME="wrong",
+        )
+        self.assertEqual((await self.post("validate", label="A"))[0]["status"], "expired")
+        await self.post("catalog", status=502, label="A")
+        await self.post(
+            "config",
+            action="network",
+            status=400,
+            useProxy=True,
+            proxy="http://localhost:9999",
+            projectId="1",
+            semesterId="demo-term",
+        )
+
+    async def test_origin_and_config_conflict(self):
+        self.assertEqual((await self.client.get("/config.toml")).status, 404)
+        self.assertEqual(
+            (await self.client.get("/api/config", headers={"Host": "invalid.example"})).status, 403
+        )
+        self.assertEqual((await self.client.post("/api/runs", json={})).status, 403)
+        self.assertEqual(
+            (await self.client.post("/api/runs", json={}, headers={"Origin": "http://example.org"})).status,
+            403,
+        )
+        self.assertEqual(
+            (await self.client.post("/api/runs", data="{}", headers={"Origin": self.origin})).status, 415
+        )
+        await self.post("config", status=409, revision="old", action="remove", label="林同学")
+        await self.post("runs", status=400, labels=[])
+        await self.post("runs", status=400, labels=["林同学"])
+
+    async def test_query_and_partial_failure(self):
+        result = await self.post("catalog", label="林同学")
+        self.assertEqual([len(rows) for rows in result["tables"].values()], [6, 3])
+        self.assertIsNone(result["tables"]["major"][2]["limit"])
+        self.assertEqual(result["tables"]["general"][1]["enrolled"], 22)
+        await self.post("catalog", status=400, label="林同学", profileId="wrong")
+        await self.post("config", action="network", projectId="1", semesterId="wrong", useProxy=False)
+        result = await self.post("catalog", label="林同学", profileId="general")
+        self.assertEqual(len(result["tables"]["general"]), 6)
+        self.assertTrue(result["warnings"])
+        self.assertIsNone(result["tables"]["general"][0]["enrolled"])
+
+    async def test_multi_account_run_retry_reconnect_and_repeat(self):
+        await self.post("catalog", label="林同学")
+        await self.post(
+            "config",
+            action="plan",
+            edits=[
+                {"label": "林同学", "profileId": "general", "course_ids": ["g1", "g3", "g4"]},
+                {"label": "林同学", "profileId": "major", "course_ids": ["m1"]},
+                {"label": "陈同学", "profileId": "general", "course_ids": ["g1"]},
+            ],
+        )
+        labels = ["林同学", "陈同学"]
+        async with self.client.get("/api/events") as events:
+            self.assertIsNone((await self.event(events))["run"])
+            run = await self.post("runs", status=201, labels=labels)
+            await self.post("runs", status=409, labels=labels)
+            await self.post("config", status=409, action="remove", label="陈同学")
+            await self.event(events, "running")
+            self.assertIn("patch", await self.event(events))
+        async with self.client.get("/api/events") as events:
+            final = (await self.event(events, "finished"))["run"]
+        self.assertEqual(final["id"], run["id"])
+        courses = final["courses"]
+        self.assertEqual(
+            [c["status"] for c in courses], ["selected", "selected", "selected", "full", "selected"]
+        )
+        self.assertEqual(courses[2]["receipts"], ["unavailable", "selected"])
+        self.assertEqual(courses[0]["teacher"], "沈清")
+        self.assertEqual((await self.post("check"))["g1"]["enrolled"], 36)
+        await self.post("runs", status=409, labels=labels)
+        await self.post("runs", status=201, labels=["陈同学"], previous=run["id"])
+        async with self.client.get("/api/events") as events:
+            again = (await self.event(events, "finished"))["run"]
+        self.assertEqual(again["courses"][0]["status"], "already")
+
+    async def test_stop_interrupts_endless_wait(self):
+        await self.post(
+            "config",
+            action="plan",
+            edits=[
+                {"label": "林同学", "profileId": "general", "course_ids": ["g4"]},
+            ],
+        )
+        run = await self.post("runs", status=201, labels=["林同学"], endless=True)
+        async with self.client.get("/api/events") as events:
+            async with asyncio.timeout(3):
+                while True:
+                    data = await self.event(events)
+                    item = data["patch"] if "patch" in data else data["run"]["courses"][0]
+                    if item["status"] == "retry":
+                        break
+            await self.post("runs/stale/stop", status=404)
+            await self.post(f"runs/{run['id']}/stop")
+            stopped = (await self.event(events, "stopped"))["run"]
+        self.assertEqual(stopped["courses"][0]["receipts"], ["full"])
+        self.assertEqual(stopped["courses"][0]["status"], "stopped")

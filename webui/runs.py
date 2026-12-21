@@ -1,0 +1,152 @@
+"""One live run and a bounded, reconnectable stream of receipts."""
+
+import asyncio
+import json
+import logging
+from datetime import datetime
+from uuid import uuid4
+
+from aiohttp import web
+
+from main_select_courses import Selection
+from webui.settings import field, get_user, require
+
+LOG_LIMIT = 160
+
+
+def timestamp():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def progress(item):
+    return {
+        "status": item.status,
+        "message": item.message,
+        "attempts": item.attempts,
+        "receipts": item.receipts.copy(),
+    }
+
+
+class Runs:
+    def __init__(self):
+        self.current = None
+        self.worker = None
+        self.listeners = set()
+
+    @property
+    def busy(self):
+        return self.worker is not None and not self.worker.done()
+
+    def start(self, config, data, titles):
+        if self.busy:
+            raise web.HTTPConflict(text="已有选课任务正在运行")
+        if data.get("previous") != (self.current and self.current["id"]):
+            raise web.HTTPConflict(text="运行记录已更改，请先核对上一次结果")
+        labels = data.get("labels")
+        endless = data.get("endless", False)
+        require(isinstance(labels, list) and labels and type(endless) is bool, "请选择运行账号")
+        users = [get_user(config, field(label)) for label in labels]
+        require(len(set(labels)) == len(users), "请勿重复选择账号")
+        job = Selection(config, users, endless=endless)
+        courses = []
+        for user, plan in job.plans:
+            require(plan, "所选账号没有待选课程")
+            require(
+                all(user.get("cookies", {}).get(k) for k in ("JSESSIONID", "SERVERNAME")),
+                f"{user['label']} 尚未配置 Cookie",
+            )
+            profiles = {str(t["profileId"]): t.get("name", "") for t in user["tables"]}
+            for item in plan:
+                title = titles.get((item.label, item.profile, item.course_id), {})
+                courses.append(
+                    {
+                        "label": item.label,
+                        "profileId": item.profile,
+                        "table": profiles[item.profile],
+                        "id": item.course_id,
+                        **title,
+                        **progress(item),
+                    }
+                )
+        self.current = {
+            "id": uuid4().hex,
+            "state": "running",
+            "started": timestamp(),
+            "endless": endless,
+            "courses": courses,
+            "log": [],
+        }
+        self.stop_requested = job.stop
+        self.worker = asyncio.create_task(self.execute(job))
+        self.publish()
+        return self.current["id"]
+
+    async def execute(self, job):
+        run = self.current
+        indices = {id(item): index for index, item in enumerate(job.courses)}
+
+        def changed(item):
+            index = indices[id(item)]
+            course = run["courses"][index]
+            patch = progress(item)
+            course.update(patch)
+            line = None
+            if item.status != "sending":
+                time = datetime.now().strftime("%H:%M:%S")
+                line = f"{time}  {item.label} / {item.profile} / {item.course_id}  {item.message}"
+                run["log"].append(line)
+                del run["log"][:-LOG_LIMIT]
+            self.publish({"runId": run["id"], "index": index, "patch": patch, "line": line})
+
+        try:
+            await job.run(changed)
+            run["state"] = "stopped" if job.stop.is_set() else "finished"
+        except Exception:
+            logging.exception("Unexpected selection failure")
+            run["state"] = "error"
+        finally:
+            run["ended"] = timestamp()
+            self.publish()
+
+    def stop(self):
+        if self.busy:
+            self.stop_requested.set()
+            self.current["state"] = "stopping"
+            self.publish()
+
+    def publish(self, change=None):
+        for queue in self.listeners:
+            if queue.full() or change is None or change == "close":
+                # A slow client catches up with one fresh snapshot.
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait("close" if change == "close" else None)
+            else:
+                queue.put_nowait(change)
+
+    async def events(self, request):
+        response = web.StreamResponse(
+            headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"}
+        )
+        await response.prepare(request)
+        queue = asyncio.Queue(maxsize=32)
+        self.listeners.add(queue)
+        try:
+            payload = None
+            while payload != "close":
+                if payload is None:
+                    while not queue.empty():
+                        queue.get_nowait()
+                    payload = {"run": self.current, "logLimit": LOG_LIMIT}
+                encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                await response.write(f"data: {encoded}\n\n".encode())
+                payload = await queue.get()
+            return response
+        finally:
+            self.listeners.remove(queue)
+
+    async def shutdown(self, app):
+        if self.busy:
+            self.stop()
+            await self.worker
+        self.publish("close")
