@@ -85,7 +85,7 @@ export function initSettings({task, save, savePlan}) {
     if (result) status.dataset.level = result.status === 'valid' ? 'success' : 'error';
     actions.append(
       button('验证', '验证' + user.label, () => validate({label})),
-      button('编辑', '编辑' + user.label, () => openEditor(user, isInquiry)),
+      button('编辑', '编辑' + user.label, () => editAccount(user.label, isInquiry)),
     );
     row.append(info, status, actions);
     return row;
@@ -122,13 +122,27 @@ export function initSettings({task, save, savePlan}) {
     });
   }
 
+  function savePending() {
+    return task('validation', '正在保存…', async () => {
+      await savePlan();
+      notice('validation', '已保存待选课程');
+    });
+  }
+
+  async function editAccount(label, isInquiry) {
+    if (state.edits.size) {
+      if (!confirm('修改账号前需要保存所有账号的待选修改。保存并继续？')) return;
+      await savePending();
+      if (state.edits.size) return;
+    }
+    const account = isInquiry ? state.config.inquiry : state.config.accounts.find(user => user.label === label);
+    openEditor(account, isInquiry);
+  }
+
   $('validate-all').onclick = () => validate({});
-  $('save-pending').onclick = () => task('validation', '正在保存…', async () => {
-    await savePlan();
-    notice('validation', '已保存待选课程');
-  });
-  $('add-account').onclick = () => openEditor(null, false);
-  $('add-inquiry').onclick = () => openEditor(null, true);
+  $('save-pending').onclick = savePending;
+  $('add-account').onclick = () => editAccount(null, false);
+  $('add-inquiry').onclick = () => editAccount(null, true);
   $('add-table').onclick = () => appendTable().focus();
   $('delete-account').onclick = () => {
     if (confirm('删除“' + editing.label + '”的账号配置' + (inquiry ? '？' : '及全部待选课程？'))) {
