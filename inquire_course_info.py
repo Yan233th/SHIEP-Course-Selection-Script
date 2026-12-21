@@ -2,7 +2,7 @@ import asyncio
 import csv
 from pathlib import Path
 
-from config_loader import add_courses_directly, config
+from config_loader import add_courses_directly, load_config
 from course_data import filter_courses
 from eams import EamsError, catalog, inquiry_account
 
@@ -32,6 +32,7 @@ def course_sort_key(course):
 
 
 async def inquire_course_info():
+    config = load_config()
     print("Fetching course and enrollment data...")
     try:
         result = await catalog(config, inquiry_account(config))

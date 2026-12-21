@@ -39,15 +39,6 @@ def _empty_config() -> dict:
     }
 
 
-# Module-level exports for compatibility
-config = load_config()
-USE_PROXY = config.get("USE_PROXY", False)
-proxies = config.get("proxies", {})
-USER_CONFIGS = config.get("USER_CONFIGS", [])
-INQUIRY_USER_DATA = config.get("INQUIRY_USER_DATA", {})
-ENROLLMENT_DATA_API_PARAMS = config.get("ENROLLMENT_DATA_API_PARAMS", {})
-
-
 def _save_config(path: Path, config_data: dict) -> bool:
     try:
         import tomli_w

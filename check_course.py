@@ -1,9 +1,10 @@
-from config_loader import config
+from config_loader import load_config
 from course_data import counts
 from eams import EamsError, Registrar, inquiry_account
 
 
 async def check_course():
+    config = load_config()
     print("Fetching enrollment data...")
     try:
         async with Registrar(config, inquiry_account(config)) as client:

@@ -1,200 +1,215 @@
+"""Shared selection scheduler. Each account owns its connection, queue and cooldown."""
+
 import asyncio
-import aiohttp
-from collections import deque
-from tqdm.asyncio import tqdm
+from dataclasses import dataclass, field
+from itertools import zip_longest
 
-from config import url, headers, data as base_data_payload, failed_words, error_words
-from config_loader import USER_CONFIGS
+from config_loader import load_config
+from eams import ACCOUNT_GAP, EamsError, Registrar
 
-from utils import ensure_session_active, build_connector
+SUCCESS = {"selected", "already"}
+PENDING = {"queued", "sending", "waiting", "retry"}
+TRANSIENT = {"limited", "unavailable"}
+MAX_TRANSIENT_ATTEMPTS = 3
+OPEN_DELAY = 5.0
 
-ENDLESS = False
+
+@dataclass
+class Course:
+    label: str
+    profile: str
+    course_id: str
+    status: str = "queued"
+    message: str = "排队中"
+    attempts: int = 0
+    receipts: list[str] = field(default_factory=list)
+    ready_at: float = 0
+    penalty: float = 1
+    failures: int = 0
+
+    def defer(self, queue, until):
+        queue.remove(self)
+        self.ready_at = until
+        self.penalty = min(self.penalty * 1.2, max(1, len(queue)))
+        queue.insert(int(self.penalty), self)
 
 
-async def attempt_single_course_selection(
-    session: aiohttp.ClientSession,
-    course_id: str,
-    user_cookies: dict,
-    user_params: dict,
-    user_label: str,
-) -> str:
-    """
-    Makes a single attempt to select a course for a specific user.
-    Sets the provided succeed_event if successful.
-    """
+def interleave(user):
+    tables = {}
+    for table in user.get("tables", []):
+        profile = str(table.get("profileId") or "").strip()
+        if not profile:
+            continue
+        courses = tables.setdefault(profile, {})
+        for value in table.get("course_ids", []):
+            course_id = str(value).strip()
+            if course_id:
+                courses[course_id] = Course(user.get("label", "Unknown"), profile, course_id)
+    return [item for group in zip_longest(*(t.values() for t in tables.values())) for item in group if item]
 
-    current_data_payload = base_data_payload.copy()
-    current_data_payload["operator0"] = f"{course_id}:true:0"
 
-    request_kwargs = {
-        "headers": headers,
-        "cookies": user_cookies,
-        "params": user_params,
-        "data": current_data_payload,
-        "timeout": 1.5,
-        "allow_redirects": False,
-    }
+class Selection:
+    def __init__(self, config, users, *, endless=False):
+        self.config = config
+        self.plans = [(user, interleave(user)) for user in users]
+        self.endless = endless
+        self.stop = asyncio.Event()
 
-    profileId = user_params.get("profileId", "N/A")
+    @property
+    def courses(self):
+        return [item for _, plan in self.plans for item in plan]
 
-    try:
-        async with session.post(url, **request_kwargs) as response:
-            response_text = await response.text()
-            print(f"User {user_label} ({profileId}) - Course ID {course_id}: Status {response.status}")
+    def update(self, item, status, message, receipt=None):
+        if receipt:
+            item.receipts.append(receipt)
+            del item.receipts[:-24]
+        elif (item.status, item.message) == (status, message):
+            return
+        item.status, item.message = status, message
+        self.on_change(item)
 
-            if response.status == 200:
-                if "已经选过" in response_text or not (any(word in response_text for word in failed_words) or any(word in response_text for word in error_words)):
-                    if "已经选过" in response_text:
-                        print(f"User {user_label} ({profileId}) - Course ID {course_id}: Already selected.\n")
+    async def wait(self, seconds):
+        """Interrupt delays immediately, but allow an outstanding POST to finish."""
+        if seconds > 0 and not self.stop.is_set():
+            try:
+                async with asyncio.timeout(seconds):
+                    await self.stop.wait()
+            except TimeoutError:
+                pass
+        return not self.stop.is_set()
+
+    async def run(self, on_change):
+        self.on_change = on_change
+        async with asyncio.TaskGroup() as group:
+            for user, plan in self.plans:
+                if plan:
+                    group.create_task(self.account(user, plan))
+
+    async def account(self, user, plan):
+        try:
+            async with Registrar(self.config, user) as client:
+                await self.process(client, plan.copy())
+        except EamsError as exc:
+            for item in plan:
+                if item.status in PENDING:
+                    self.update(item, exc.code, str(exc))
+        finally:
+            for item in plan:
+                if item.status == "sending":
+                    self.update(item, "unknown", "请求中断，请到教务系统核对", "unknown")
+                elif item.status in PENDING:
+                    self.update(item, "stopped", "已停止")
+
+    async def process(self, client, queue):
+        now = asyncio.get_running_loop().time
+        entered = False
+        active = set()
+        transient = 0
+        next_request = 0
+        while queue:
+            earliest = min(item.ready_at for item in queue)
+            if not await self.wait(max(earliest, next_request) - now()):
+                return
+            ready = max(earliest, now())
+            item = next(item for item in queue if item.ready_at <= ready)
+            sending = False
+            try:
+                if not entered:
+                    await client.enter()
+                    entered = True
+                if self.stop.is_set():
+                    return
+                if item.profile not in active:
+                    await client.activate(item.profile)
+                    active.add(item.profile)
+                if self.stop.is_set():
+                    return
+                sending = True
+                item.attempts += 1
+                self.update(item, "sending", "正在提交")
+                status, message = await client.select(item.profile, item.course_id)
+            except EamsError as exc:
+                code = exc.code
+                receipt = code if sending else None
+                if code == "unavailable" and sending:
+                    item.failures += 1
+                    delay = max(exc.retry_after, 2 ** min(item.failures - 1, 5))
+                    next_request = now() + max(ACCOUNT_GAP, exc.retry_after)
+                    if self.endless or item.failures < MAX_TRANSIENT_ATTEMPTS:
+                        item.defer(queue, now() + delay)
+                        self.update(item, "retry", f"{exc}，稍后重试", receipt)
                     else:
-                        print(f"User {user_label} ({profileId}) - Course ID {course_id}: Selection Succeeded!\n")
-                    return "success"
-                elif any(word in response_text for word in failed_words):
-                    print(f"User {user_label} ({profileId}) - Course ID {course_id}: Failed (reason: {response_text.strip()}).\n")
-                    return "failed"
-                elif "当前选课不开放" in response_text:
-                    print(f"User {user_label} ({profileId}) - Course ID {course_id}: Failed (error: 操作失败:当前选课不开放).\n")
-                elif "过快" in response_text:
-                    print(f"User {user_label} ({profileId}) - Course ID {course_id}: Failed (error: 请不要过快点击).\n")
-                elif any(word in response_text for word in error_words):
-                    print(f"User {user_label} ({profileId}) - Course ID {course_id}: Failed (error: {response_text.strip()}).\n")
-                else:
-                    print(f"User {user_label} ({profileId}) - Course ID {course_id}: 200 OK, outcome unclear (response: {response_text.strip()}).\n")
-            elif response.status == 302:
-                print(f"User {user_label} ({profileId}) - Course ID {course_id}: Non-200 Status 302. Please check your cookies!!!")
-                print(f"Status 302 redirecting to {response.headers.get('Location')}\n")
-                return "redirect"
-            else:
-                print(f"User {user_label} ({profileId}) - Course ID {course_id}: Non-200 Status {response.status} (response: {response_text.strip()}).\n")
-
-    except asyncio.TimeoutError:
-        print(f"User {user_label} ({profileId}) - Course ID {course_id}: Request timed out.\n")
-    except aiohttp.ClientError as e:
-        print(f"User {user_label} ({profileId}) - Course ID {course_id}: Network ClientError: {e}\n")
-    except Exception as e:
-        print(f"User {user_label} ({profileId}) - Course ID {course_id}: Exception: {e}\n")
-
-    return "error"
-
-
-async def run_loop_for_single_user(user_config: dict):
-    user_label = user_config.get("label", "Unknown_User")
-    user_cookies = user_config.get("cookies")
-    user_tables = user_config.get("tables")
-    failed_courses: list[dict] = []
-
-    connector = build_connector(f"User {user_label}")
-
-    async with aiohttp.ClientSession(connector=connector) as session:
-        # !important
-        is_active = await ensure_session_active(session, user_config)
-        if not is_active:
-            print(f"\n[!] User {user_label}: Session activation failed (Entry/DefaultPage/Data Error).")
-            print("    Skipping all tasks for this user to avoid illegal parameter errors.\n")
-            return failed_courses
-
-        task_queue = deque()
-        task_data_map = {}
-
-        # Interleaved append tasks
-        max_length = max(len(table.get("course_ids", [])) for table in user_tables if table.get("profileId")) or 0
-        for i in range(max_length):
-            for table in user_tables:
-                profileId = table.get("profileId")
-                course_ids = table.get("course_ids", [])
-                if not profileId or not course_ids:
-                    print(f"Missing parameter in {user_label}'s table: profileId={profileId}, course_ids={course_ids}")
+                        queue.remove(item)
+                        self.update(item, code, str(exc), receipt)
                     continue
-                if i < len(course_ids):
-                    course_id = course_ids[i]
-                    task_key = (profileId, course_id)
-                    task_data = {
-                        "session": session,
-                        "course_id": course_id,
-                        "user_cookies": user_cookies,
-                        "user_params": {"profileId": profileId},
-                        "user_label": user_label,
-                    }
-                    task_queue.append(task_key)
-                    task_data_map[task_key] = task_data
-
-        if not task_queue:
-            print(f"No valid tasks found for user: {user_label}. Exiting selection process.")
-            return failed_courses
-
-        print(f"\nStarting selection for {len(task_queue)} course(s) for user {user_label}...\n")
-
-        while True:
-            task_key = task_queue.popleft()
-            task_data: dict = task_data_map[task_key]
-            status = await attempt_single_course_selection(**task_data)
-            # print(status + "\n")
-
-            match status:
-                case "success":
-                    del task_data_map[task_key]
-                case "failed" | "redirect":
-                    if ENDLESS:
-                        task_queue.append(task_key)
-                    else:
-                        print(f"Failed completely - ({task_key[0]}, {task_key[1]}) of {user_label}")
-                        failed_courses.append(
-                            {
-                                "user_label": user_label,
-                                "profileId": task_key[0],
-                                "course_id": task_key[1],
-                            }
-                        )
-                        del task_data_map[task_key]
-                case "error" | _:
-                    if task_queue:
-                        top_task = task_queue.popleft()
-                        task_queue.appendleft(task_key)
-                        task_queue.appendleft(top_task)
-                    else:
-                        task_queue.append(task_key)
-
-            if task_queue:
-                await asyncio.sleep(0.2)
+                if code in TRANSIENT:
+                    # A server-directed pause applies to the entire account.
+                    transient += 1
+                    if not self.endless and transient >= MAX_TRANSIENT_ATTEMPTS:
+                        self.update(item, code, str(exc), receipt)
+                        raise
+                    delay = max(exc.retry_after, 2 ** min(transient - 1, 5))
+                    self.update(item, "retry", f"{exc}，{delay:.0f} 秒后重试", receipt)
+                    next_request = now() + delay
+                    continue
+                transient = 0
+                if code == "closed" or (not sending and entered and code == "rejected"):
+                    # An unopened profile has no bearing on a course's priority.
+                    waiting = code == "closed" and self.endless
+                    active.discard(item.profile)
+                    for peer in list(queue):
+                        if not entered or peer.profile == item.profile:
+                            self.update(
+                                peer,
+                                "waiting" if waiting else code,
+                                str(exc),
+                                receipt if peer is item else None,
+                            )
+                            if waiting:
+                                peer.ready_at = now() + OPEN_DELAY
+                            else:
+                                queue.remove(peer)
+                elif code == "full" and self.endless:
+                    item.defer(queue, now() + min(30, 2 ** min(item.attempts, 5)))
+                    self.update(item, "retry", "名额已满，等待余量", receipt)
+                else:
+                    queue.remove(item)
+                    self.update(item, code, str(exc), receipt)
+                    if not sending or code in {"expired", "network", "tls", "proxy"}:
+                        raise
             else:
-                break
+                transient = 0
+                queue.remove(item)
+                self.update(item, status, message, status)
+            next_request = now() + ACCOUNT_GAP
 
-    print(f"User {user_label} - Course selection processes has concluded.")
-    return failed_courses
+
+def print_update(item):
+    prefix = f"User {item.label} ({item.profile}) - Course ID {item.course_id}:"
+    if item.status == "sending":
+        return
+    if item.status == "selected":
+        print(prefix, "Selection Succeeded!")
+    elif item.status == "already":
+        print(prefix, "Already selected.")
+    elif item.status in PENDING or item.status == "unknown":
+        print(prefix, item.message)
+    else:
+        print(prefix, f"Failed (reason: {item.message})")
 
 
 async def main_select_courses(endless=False):
-    if not USER_CONFIGS:
-        print("No user configurations found in custom.py. Exiting course selection.")
+    config = load_config()
+    selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless)
+    if not selection.courses:
+        print("No courses configured. Check USER_CONFIGS in config.toml.")
         return
-
-    global ENDLESS
-    ENDLESS = endless
-
-    peer_selection_tasks = []
-    print("Preparing course selection tasks for all users...")
-
-    for peer_config in USER_CONFIGS:
-        if not peer_config.get("cookies") or not peer_config.get("tables"):
-            label = peer_config.get("label", "Unknown")
-            print(f"Skipping {label}: Missing cookies or tables")
-            continue
-
-        peer_selection_tasks.append(
-            run_loop_for_single_user(peer_config),
-        )
-
-    print(f"\nStarting selection for {len(peer_selection_tasks)} user(s)...\n")
-    per_user_results = await tqdm.gather(*peer_selection_tasks, desc="Total Course Selection Progress")
-
-    # Aggregate failed course lists from all users (early-exit users return empty list)
-    failed_courses = [failure for user_failures in per_user_results for failure in (user_failures or [])]
-
-    print("\nAll course selection tasks have been processed.")
-    if failed_courses:
-        print("\nSummary of failed course selections:")
-        for failure in failed_courses:
-            print(f"User {failure['user_label']} ({failure['profileId']}) - Course ID {failure['course_id']}: Failed.")
+    print(f"Starting selection for {len(selection.courses)} course(s)...")
+    await selection.run(print_update)
+    failed = [item for item in selection.courses if item.status not in SUCCESS]
+    if failed:
+        print("\nSummary of failed or unconfirmed course selections:")
+        for item in failed:
+            print(f"User {item.label} ({item.profile}) - Course ID {item.course_id}: {item.message}")
     else:
         print("\nNo failed course selections.")
-    await asyncio.sleep(0.1)  # Add a small delay to ensure all print statements from tasks are flushed

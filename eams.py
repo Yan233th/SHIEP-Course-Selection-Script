@@ -51,6 +51,28 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError("closed", "当前选课不开放")
 
 
+def selection_receipt(text):
+    """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
+    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>|\s+", "", text)
+    if "已经选过" in text or "已选过该" in text:
+        return "already", "已经选过"
+    if "冲突" in text:
+        raise EamsError("conflict", "选课冲突")
+    if "学分" in text and any(word in text for word in ("限制", "超过", "上限", "已达")):
+        raise EamsError("rejected", "超出学分限制")
+    if any(word in text for word in ("已满", "人数已达", "人数已经达到", "人数上限", "容量上限")):
+        raise EamsError("full", "名额已满")
+    if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
+        raise EamsError("rejected", "教务系统拒绝选课，请检查选课条件")
+    if any(word in text for word in ("选课成功", "操作成功")) or text.lower() in (
+        "成功",
+        "success",
+    ):
+        return "selected", "选课成功"
+    raise EamsError("unknown", "无法判断回执，请到教务系统核对")
+
+
 class Registrar:
     def __init__(self, config, user):
         self.config = config
@@ -116,6 +138,14 @@ class Registrar:
 
     async def activate(self, profile):
         await self.request("!defaultPage.action", params={"electionProfile.id": profile})
+
+    async def select(self, profile, course_id):
+        text = await self.request(
+            "!batchOperator.action",
+            params={"profileId": profile},
+            data={"optype": "true", "operator0": f"{course_id}:true:0"},
+        )
+        return selection_receipt(text)
 
     async def lessons(self, profile):
         text = await self.request("!data.action", params={"profileId": profile}, timeout=10)

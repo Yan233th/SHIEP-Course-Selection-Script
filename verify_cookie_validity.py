@@ -1,10 +1,11 @@
 import asyncio
 
-from config_loader import config
+from config_loader import load_config
 from eams import validate_account
 
 
 async def verify_cookie_validity():
+    config = load_config()
     users = list(config.get("USER_CONFIGS", []))
     if config.get("INQUIRY_USER_DATA"):
         users.append(config["INQUIRY_USER_DATA"])

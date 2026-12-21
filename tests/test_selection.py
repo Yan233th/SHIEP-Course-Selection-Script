@@ -1,0 +1,100 @@
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from eams import EamsError, Registrar, selection_receipt
+from main_select_courses import Course, Selection, interleave
+
+
+def account(label="A"):
+    return {
+        "label": label,
+        "cookies": {"JSESSIONID": "demo", "SERVERNAME": "demo"},
+        "tables": [
+            {"profileId": 8, "course_ids": [10, "10", "11"]},
+            {"profileId": "9", "course_ids": ["12"]},
+        ],
+    }
+
+
+class SelectionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.activate = self.enterContext(patch.object(Registrar, "activate"))
+        self.enter = self.enterContext(patch.object(Registrar, "enter"))
+        self.select = self.enterContext(
+            patch.object(Registrar, "select", return_value=("selected", "选课成功"))
+        )
+        self.enterContext(patch("main_select_courses.ACCOUNT_GAP", 0))
+
+    def test_interleave_and_priority(self):
+        self.assertEqual([c.course_id for c in interleave(account())], ["10", "12", "11"])
+        item = Course("test", "a", "5")
+        queue = [item] + [Course("test", "a", str(i)) for i in range(5)]
+        for pos in (1, 1, 1, 2, 2, 2, 3):
+            item.defer(queue, 0)
+            self.assertEqual(queue.index(item), pos)
+
+    def test_never_assume_success(self):
+        for text in ("", "<html><script>选课成功</script></html>", "未获取到结果"):
+            with self.assertRaises(EamsError) as caught:
+                selection_receipt(text)
+            self.assertEqual(caught.exception.code, "unknown")
+
+    async def test_auth_failure_skips_pending(self):
+        run = Selection({}, [account()], endless=True)
+        self.enter.side_effect = EamsError("expired", "expired")
+        await run.run(lambda item: None)
+        self.select.assert_not_awaited()
+        self.assertEqual([c.status for c in run.courses], ["expired"] * 3)
+
+    async def test_table_isolation(self):
+        run = Selection({}, [account()])
+        self.activate.side_effect = [EamsError("closed", "closed"), None]
+        await run.run(lambda item: None)
+        self.select.assert_awaited_once_with("9", "12")
+        self.assertEqual([c.status for c in run.courses], ["closed", "selected", "closed"])
+
+    async def test_throttle_respects_retry_after(self):
+        run = Selection({}, [account()])
+        self.select.side_effect = EamsError("limited", "slow", 45)
+        run.wait = AsyncMock(return_value=True)
+        await run.run(lambda item: None)
+        self.assertGreater(run.wait.await_args_list[1].args[0], 44)
+        self.assertEqual(self.select.await_count, 3)
+        self.assertEqual([c.status for c in run.courses], ["limited"] * 3)
+
+    async def test_timeout_does_not_repeat_post(self):
+        run = Selection({}, [account()], endless=True)
+        self.select.side_effect = EamsError("unknown", "timeout")
+        await run.run(lambda item: None)
+        self.assertEqual(self.select.await_count, 3)
+        self.assertEqual([c.status for c in run.courses], ["unknown"] * 3)
+
+    async def test_transient_failure_does_not_starve_others(self):
+        run = Selection({}, [account()])
+        run.wait = AsyncMock(return_value=True)
+        self.select.side_effect = [EamsError("unavailable", "503"), *[("selected", "ok")] * 3]
+        await run.run(lambda item: None)
+        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "12", "11", "10"])
+        self.assertEqual(run.courses[0].receipts, ["unavailable", "selected"])
+
+    async def test_waiting_profile_does_not_block_others(self):
+        run = Selection({}, [account()], endless=True)
+        self.activate.side_effect = [EamsError("closed", "closed"), None]
+        await run.run(lambda item: run.stop.set() if item.status == "selected" else None)
+        self.select.assert_awaited_once_with("9", "12")
+        self.assertEqual([c.status for c in run.courses], ["stopped", "selected", "stopped"])
+
+    async def test_accounts_in_parallel_and_drain_inflight(self):
+        run = Selection({}, [account(), account("B")])
+        both_entered = asyncio.Barrier(2)
+
+        async def finish_in_flight(*args):
+            await both_entered.wait()
+            run.stop.set()
+            return "selected", "ok"
+
+        self.select.side_effect = finish_in_flight
+        async with asyncio.timeout(2):
+            await run.run(lambda item: None)
+        self.assertEqual([c.status for c in run.courses], ["selected", "stopped", "stopped"] * 2)

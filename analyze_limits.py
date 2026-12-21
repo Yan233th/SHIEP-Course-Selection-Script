@@ -1,8 +1,16 @@
 import asyncio
 import aiohttp
 from aiohttp_socks import ProxyConnector
-from config_loader import INQUIRY_USER_DATA, USE_PROXY, proxies
-from config import elect_url, headers
+from config_loader import load_config
+from config import eams_origin, request_headers
+
+config = load_config()
+INQUIRY_USER_DATA = config.get("INQUIRY_USER_DATA", {})
+USE_PROXY = config.get("USE_PROXY", False)
+proxies = config.get("proxies", {})
+origin = eams_origin(config)
+elect_url = f"{origin}/eams/stdElectCourse"
+headers = request_headers(origin)
 
 # URLs & Configuration
 PID = INQUIRY_USER_DATA.get("profileId")[0] if isinstance(INQUIRY_USER_DATA.get("profileId"), list) else INQUIRY_USER_DATA.get("profileId")
