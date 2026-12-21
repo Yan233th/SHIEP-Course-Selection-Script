@@ -1,0 +1,172 @@
+"""Run the project's real CLI against a fresh, loopback-only course system."""
+
+import asyncio
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import tomli_w
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = "/eams/stdElectCourse"
+COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
+
+
+ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-student-2"}}
+
+
+def make_target():
+    profiles = json.loads((ROOT / "courses.example.json").read_text())
+    catalog = {c["id"]: c for courses in profiles.values() for c in courses}
+    selected = set()
+    transient_failures = set()
+
+    @web.middleware
+    async def verify_request(request, handler):
+        if not any(
+            all(request.cookies.get(k) == v for k, v in cookies.items()) for cookies in ACCOUNTS.values()
+        ):
+            raise web.HTTPUnauthorized()
+        response = await handler(request)
+        print(f"{request.method} {request.rel_url} -> {response.status}", flush=True)
+        return response
+
+    async def entry(request):
+        return web.Response(text="模拟选课入口")
+
+    async def profile(request):
+        if request.query.get("electionProfile.id") not in profiles:
+            raise web.HTTPNotFound()
+        return web.Response(text="通识选修")
+
+    async def lessons(request):
+        courses = profiles.get(request.query.get("profileId"))
+        if courses is None:
+            raise web.HTTPNotFound()
+        rows = [
+            {
+                **{k: c[k] for k in ("id", "no", "name", "credits")},
+                "courseTypeName": c["type"],
+                "teachers": c["teacher"],
+            }
+            for c in courses
+        ]
+        return web.Response(text="var lessonJSONs = " + json.dumps(rows, ensure_ascii=False) + ";")
+
+    async def counts(request):
+        if dict(request.query) != {"projectId": "1", "semesterId": "demo-term"}:
+            raise web.HTTPBadRequest()
+        return web.json_response(
+            {c["id"]: {"sc": c["enrolled"], "lc": c["limit"]} for c in catalog.values()}
+        )
+
+    async def enroll(request):
+        form = await request.post()
+        course_id, _, flags = form.get("operator0", "").partition(":")
+        courses = profiles.get(request.query.get("profileId"), [])
+        if (
+            form.get("optype") != "true"
+            or flags != "true:0"
+            or not any(c["id"] == course_id for c in courses)
+        ):
+            raise web.HTTPBadRequest()
+        course = catalog[course_id]
+        selection = (request.cookies["JSESSIONID"], course_id)
+        status = 200
+        # Give the real CLI one retry to display for this demo course.
+        if course_id == "g3" and selection not in transient_failures:
+            transient_failures.add(selection)
+            status, reply = 503, "服务暂不可用（503）"
+        elif selection in selected:
+            reply = "已经选过"
+        elif course["limit"] == "N/A":
+            # The mock registrar knows the class is full even when public counts are withheld.
+            reply = "名额已满"
+        elif int(course["enrolled"]) >= int(course["limit"]):
+            reply = "名额已满"
+        else:
+            selected.add(selection)
+            course["enrolled"] = int(course["enrolled"]) + 1
+            reply = "选课成功"
+        print(f"  {course_id}: {reply}", flush=True)
+        return web.Response(status=status, text=reply)
+
+    app = web.Application(middlewares=[verify_request])
+    app.add_routes(
+        [
+            web.get(BASE + ".action", entry),
+            web.get(BASE + "!defaultPage.action", profile),
+            web.get(BASE + "!data.action", lessons),
+            web.get(BASE + "!queryStdCount.action", counts),
+            web.post(BASE + "!batchOperator.action", enroll),
+        ]
+    )
+    return app
+
+
+async def cli(directory, option, answers=""):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-B",
+        str(ROOT / "main.py"),
+        option,
+        cwd=directory,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(answers.encode()), 15)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    text = output.decode()
+    if process.returncode:
+        raise RuntimeError(text)
+    return text
+
+
+async def main():
+    async with TestServer(make_target(), host="127.0.0.1") as target:
+        with tempfile.TemporaryDirectory() as directory:
+            config = {
+                "EAMS_ORIGIN": str(target.make_url("/")).rstrip("/"),
+                "INQUIRY_USER_DATA": {"profileId": ["general"], "cookies": COOKIES},
+                "ENROLLMENT_DATA_API_PARAMS": {"projectId": "1", "semesterId": "demo-term"},
+                "USER_CONFIGS": [
+                    {
+                        "label": "Demo",
+                        "cookies": COOKIES,
+                        "tables": [{"profileId": "general", "course_ids": ["g1", "g4"]}],
+                    }
+                ],
+            }
+            (Path(directory) / "config.toml").write_text(tomli_w.dumps(config))
+            for option, answers, expected in [
+                ("--validate", "", ["Valid cookies: 2"]),
+                ("--check", "", ["available courses: 1", "Unavailable courses: 1"]),
+                ("--inquire", "id=g1\nn\nn\nq\n", ["Enrolled: 34/40"]),
+                (
+                    "--start",
+                    "",
+                    ["Course ID g1: Selection Succeeded!", "Course ID g4: Failed (reason: 名额已满)"],
+                ),
+                (
+                    "--start",
+                    "",
+                    ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: 名额已满)"],
+                ),
+                ("--inquire", "\nn\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
+            ]:
+                output = await cli(directory, option, answers)
+                if not all(s in output for s in expected):
+                    raise RuntimeError(f"{option} returned unexpected output:\n{output}")
+                print(f"  {option}: {', '.join(expected)}", flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

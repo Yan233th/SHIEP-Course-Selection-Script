@@ -1,0 +1,96 @@
+{
+  "general": [
+    {
+      "id": "g1",
+      "no": "GE101.01",
+      "name": "建筑与城市阅读",
+      "teacher": "沈清",
+      "credits": 2,
+      "type": "人文艺术",
+      "enrolled": 34,
+      "limit": 40
+    },
+    {
+      "id": "g2",
+      "no": "GE101.02",
+      "name": "建筑与城市阅读",
+      "teacher": "周遥",
+      "credits": 2,
+      "type": "人文艺术",
+      "enrolled": "22",
+      "limit": "40"
+    },
+    {
+      "id": "g3",
+      "no": "GE208.01",
+      "name": "从江南水乡到现代港口：上海城市空间的形成与变迁",
+      "teacher": "陆川",
+      "credits": 2,
+      "type": "人文艺术",
+      "enrolled": 27,
+      "limit": 30
+    },
+    {
+      "id": "g4",
+      "no": "GE116.01",
+      "name": "音乐聆听与作品赏析",
+      "teacher": "何音",
+      "credits": 2,
+      "type": "艺术鉴赏",
+      "enrolled": 50,
+      "limit": 50
+    },
+    {
+      "id": "g5",
+      "no": "GE205.01",
+      "name": "技术史中的电与光",
+      "teacher": "苏明",
+      "credits": 1.5,
+      "type": "科学素养",
+      "enrolled": 24,
+      "limit": 36
+    },
+    {
+      "id": "g6",
+      "no": "GE132.01",
+      "name": "摄影与视觉叙事",
+      "teacher": "许禾",
+      "credits": 2,
+      "type": "人文艺术",
+      "enrolled": 20,
+      "limit": 24
+    }
+  ],
+  "major": [
+    {
+      "id": "m1",
+      "no": "EE301.01",
+      "name": "电力系统分析",
+      "teacher": "程远",
+      "credits": 3,
+      "type": "专业选修",
+      "enrolled": 55,
+      "limit": 60
+    },
+    {
+      "id": "m2",
+      "no": "EE312.01",
+      "name": "可再生能源并网技术",
+      "teacher": "姚宁",
+      "credits": 2,
+      "type": "专业选修",
+      "enrolled": 40,
+      "limit": 40
+    },
+    {
+      "id": "m3",
+      "no": "EE305.01",
+      "name": "电力电子技术",
+      "teacher": "江源",
+      "credits": 2.5,
+      "type": "专业选修",
+      "enrolled": "N/A",
+      "limit": "N/A"
+    }
+  ]
+}

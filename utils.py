@@ -1,7 +1,7 @@
 from asyncio import sleep
 from aiohttp import ClientSession
 
-from config import headers
+from config import elect_url, headers
 from config_loader import USE_PROXY, proxies
 
 try:
@@ -48,10 +48,9 @@ async def ensure_session_active(session: ClientSession, user_config: dict):
 
     # Activate EAMS session state in order to ensure subsequent requests are valid.
     # Order: Entry -> Default Page -> Data Page
-    base = "https://jw.shiep.edu.cn/eams/stdElectCourse"
 
     try:
-        async with session.get(f"{base}.action", headers=headers, cookies=cookies, timeout=5) as r:
+        async with session.get(f"{elect_url}.action", headers=headers, cookies=cookies, timeout=5) as r:
             if r.status != 200:
                 print(f"[Warning] {label}: Entry portal access failed.")
                 return False
@@ -63,7 +62,7 @@ async def ensure_session_active(session: ClientSession, user_config: dict):
         return False
 
     for pid in pids:
-        url = f"{base}!defaultPage.action?electionProfile.id={pid}"
+        url = f"{elect_url}!defaultPage.action?electionProfile.id={pid}"
 
         try:
             async with session.get(url, headers=headers, cookies=cookies, timeout=5) as r:

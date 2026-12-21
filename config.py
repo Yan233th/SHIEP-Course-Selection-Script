@@ -1,4 +1,21 @@
-url = "https://jw.shiep.edu.cn/eams/stdElectCourse!batchOperator.action"
+import re
+
+from config_loader import config
+
+DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
+
+
+def eams_origin(settings):
+    """Only the local integration fixture may override the campus endpoint."""
+    origin = settings.get("EAMS_ORIGIN", DEFAULT_ORIGIN)
+    if origin != DEFAULT_ORIGIN and not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
+        raise ValueError("EAMS_ORIGIN must point to the local demo server")
+    return origin
+
+
+origin = eams_origin(config)
+elect_url = f"{origin}/eams/stdElectCourse"
+url = f"{elect_url}!batchOperator.action"
 
 headers = {
     "Accept": "text/html, */*; q=0.01",
@@ -6,8 +23,8 @@ headers = {
     "Connection": "keep-alive",
     "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
     "Cache-Control": "no-cache",
-    "Origin": "https://jw.shiep.edu.cn",
-    "Referer": "https://jw.shiep.edu.cn/eams/stdElectCourse!defaultPage.action",
+    "Origin": origin,
+    "Referer": f"{elect_url}!defaultPage.action",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
     "X-Requested-With": "XMLHttpRequest",
 }

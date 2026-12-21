@@ -2,15 +2,14 @@ import asyncio
 import aiohttp
 from aiohttp_socks import ProxyConnector
 from config_loader import INQUIRY_USER_DATA, USE_PROXY, proxies
-from config import headers
+from config import elect_url, headers
 
 # URLs & Configuration
-BASE = "https://jw.shiep.edu.cn/eams/stdElectCourse"
 PID = INQUIRY_USER_DATA.get("profileId")[0] if isinstance(INQUIRY_USER_DATA.get("profileId"), list) else INQUIRY_USER_DATA.get("profileId")
 URLS = {
-    "ENTRY": f"{BASE}.action",
-    "DEFAULT": f"{BASE}!defaultPage.action?electionProfile.id={PID}",
-    "DATA": f"{BASE}!data.action?profileId={PID}",
+    "ENTRY": f"{elect_url}.action",
+    "DEFAULT": f"{elect_url}!defaultPage.action?electionProfile.id={PID}",
+    "DATA": f"{elect_url}!data.action?profileId={PID}",
 }
 
 

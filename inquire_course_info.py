@@ -5,7 +5,7 @@ import aiohttp
 import json
 import re
 
-from config import headers
+from config import elect_url, headers
 from config_loader import INQUIRY_USER_DATA, ENROLLMENT_DATA_API_PARAMS
 
 from utils import ensure_session_active, build_connector
@@ -121,8 +121,8 @@ def parse_course_json(data_str: str):
             return None
 
 
-async def get_course_data(session: aiohttp.ClientSession, profile_id: str, inquiry_cookies: dict) -> list | None:
-    url = f"https://jw.shiep.edu.cn/eams/stdElectCourse!data.action?profileId={profile_id}"
+async def get_course_data(session: aiohttp.ClientSession, profile_id: str, inquiry_cookies: dict, *, base=elect_url) -> list | None:
+    url = f"{base}!data.action?profileId={profile_id}"
     try:
         async with session.get(
             url=url,
@@ -148,14 +148,14 @@ async def get_course_data(session: aiohttp.ClientSession, profile_id: str, inqui
         return None
 
 
-async def get_enrollment_data(session: aiohttp.ClientSession, inquiry_cookies: dict):
-    base_url = "https://jw.shiep.edu.cn/eams/stdElectCourse!queryStdCount.action"
+async def get_enrollment_data(session: aiohttp.ClientSession, inquiry_cookies: dict, *, base=elect_url, params=None):
+    base_url = f"{base}!queryStdCount.action"
     try:
         async with session.get(
             url=base_url,
             headers=headers,
             cookies=inquiry_cookies,
-            params=ENROLLMENT_DATA_API_PARAMS,
+            params=ENROLLMENT_DATA_API_PARAMS if params is None else params,
             timeout=10,
             allow_redirects=False,
         ) as response:
