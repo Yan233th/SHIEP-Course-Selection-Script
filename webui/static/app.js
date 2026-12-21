@@ -84,14 +84,9 @@ const board = initBoard({
       catalog.redraw(false);
       notice('catalog-status', '选课已结束，点击「刷新余量」查看最新人数。');
     }
-    loadDemo();
+    catalog.loadDemo();
   },
 });
-
-function loadDemo() {
-  if (state.config.demo && state.connected && !running() && !state.busy && state.account &&
-      !$('courses-page').hidden && !state.catalogs.size) catalog.query();
-}
 
 function route() {
   const section = location.hash.slice(1);
@@ -109,7 +104,7 @@ function route() {
     if (currentOnly && !running()) board.showPreview(new Set([state.account?.label]));
     else board.visit();
   }
-  if (page === 'courses') loadDemo();
+  if (page === 'courses') catalog.loadDemo();
   currentOnly = false;
   window.scrollTo(0, 0);
 }

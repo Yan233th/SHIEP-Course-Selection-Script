@@ -219,11 +219,11 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     drawSelected();
   }
 
-  async function query() {
+  async function query(selected) {
     const label = source();
-    const selected = filteredProfiles();
     await task('catalog-status', '正在查询课程…', async () => {
-      const data = await api('catalog', {label, profileId: profile.value || null});
+      const profileId = selected.length === 1 ? selected[0].profileId : null;
+      const data = await api('catalog', {label, profileId});
       const catalog = state.catalogs.get(label) ?? new Map();
       for (const {profileId} of selected) catalog.delete(profileId);
       for (const [pid, records] of Object.entries(data.tables)) {
@@ -236,11 +236,18 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     });
   }
 
+  function loadDemo() {
+    if (!state.config.demo || !state.connected || $('courses-page').hidden || state.busy || running()) return;
+    const catalog = state.catalogs.get(source());
+    const missing = filteredProfiles().filter(table => !catalog?.has(table.profileId));
+    if (missing.length) query(missing);
+  }
+
   function switchScope() {
     populateProfiles();
     notice('catalog-status');
     redraw();
-    if (state.config.demo && !state.catalogs.has(source()) && !running() && !state.busy && profiles().length) query();
+    loadDemo();
   }
 
   account.onchange = () => {
@@ -251,11 +258,16 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     state.inquiry = $('use-inquiry').checked;
     switchScope();
   };
-  profile.onchange = () => drawResults();
+  profile.onchange = () => {
+    notice('catalog-status');
+    drawResults();
+    sync();
+    loadDemo();
+  };
   search.oninput = () => drawResults();
   $('available').onchange = () => drawResults();
   $('export').onclick = exportCSV;
-  $('query').onclick = query;
+  $('query').onclick = () => query(filteredProfiles());
   $('prev').onclick = () => { page--; drawResults(false); $('search').focus(); };
   $('next').onclick = () => { page++; drawResults(false); $('search').focus(); };
   $('jump').onclick = () => { $('shortlist').focus(); $('shortlist').scrollIntoView(); };
@@ -296,7 +308,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
   };
 
   return {
-    sync, redraw, query,
+    sync, redraw, loadDemo,
     render() {
       const accounts = state.config.accounts;
       account.replaceChildren(...accounts.map(u => new Option(u.label, u.label)));
