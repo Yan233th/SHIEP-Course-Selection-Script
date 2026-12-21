@@ -153,3 +153,28 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             stopped = (await self.event(events, "stopped"))["run"]
         self.assertEqual(stopped["courses"][0]["receipts"], ["full"])
         self.assertEqual(stopped["courses"][0]["status"], "stopped")
+
+    async def test_inquiry_titles_survive_a_reload_without_saving_secrets(self):
+        await self.post(
+            "config",
+            action="inquiry",
+            label="查课",
+            profiles=["general"],
+            JSESSIONID="demo-student",
+            SERVERNAME="demo-node",
+        )
+        await self.post("catalog", label=None)
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": "陈同学", "profileId": "general", "course_ids": ["g2"]}],
+        )
+        view = await (await self.client.get("/api/config")).json()
+        self.assertEqual(view["accounts"][1]["tables"][0]["details"]["g2"]["teacher"], "周遥")
+        self.assertNotIn("demo-student", json.dumps(view))
+        await self.post("runs", status=201, labels=["陈同学"])
+        async with self.client.get("/api/events") as events:
+            result = (await self.event(events, "finished"))["run"]
+        self.assertEqual(result["courses"][0]["name"], "建筑与城市阅读")
+        await self.post("config", action="network", projectId="1", semesterId="next", useProxy=False)
+        self.assertFalse(self.config["accounts"][1]["tables"][0]["details"])

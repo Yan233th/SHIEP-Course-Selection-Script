@@ -3,7 +3,7 @@ import {$, api, capacity, checkCounts, coursesFor, el, meta, notice, running, st
 const states = {running: '运行中', stopping: '正在停止', stopped: '已停止', finished: '已结束', error: '运行异常'};
 const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
-  selected: 'success', already: 'success', unknown: 'unknown', unavailable: 'retry', limited: 'retry',
+  selected: 'success', already: 'success', unknown: 'unknown',
 };
 const receipts = {
   full: '已满', selected: '选课成功', already: '已经选过', expired: '登录失效', conflict: '冲突',
@@ -47,7 +47,7 @@ function paint({cell, strip, dots}, item) {
   if (offset > 0) dots.append('+' + offset);
   item.receipts.forEach((code, i) => {
     const dot = el('i');
-    dot.dataset.tone = tone(code);
+    dot.dataset.tone = ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
     dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (receipts[code] ?? '未选中');
     dots.append(dot);
   });
@@ -197,6 +197,7 @@ function showLive() {
   $('prepare').hidden = true;
   $('live').hidden = false;
   $('run-state').textContent = states[run.state];
+  document.querySelector('.legend [data-tone=waiting]').textContent = running() ? '排队' : '已停止';
   $('run-time').textContent = meta(run.endless ? '持续抢课' : '普通选课',
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ' 开始'));
   buildBoard($('tasks'), run.courses, true);
@@ -235,7 +236,8 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   $('show-attempts').onchange = event => $('tasks').classList.toggle('no-dots', !event.target.checked);
   $('run-output').ontoggle = () => { if ($('run-output').open) showLog(); };
   $('check-all').onclick = () => task('run-message', '正在检查待选课程…', async () => {
-    await checkCounts(chosen());
+    const courses = chosen();
+    await checkCounts(courses, {label: state.config.inquiry ? null : courses[0].label});
     showCheck();
     refreshCounts();
     notice('run-message');

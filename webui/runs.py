@@ -37,7 +37,7 @@ class Runs:
     def busy(self):
         return self.worker is not None and not self.worker.done()
 
-    def start(self, config, data, titles):
+    def start(self, config, data, title_for):
         if self.busy:
             raise web.HTTPConflict(text="已有选课任务正在运行")
         if data.get("previous") != (self.current and self.current["id"]):
@@ -57,7 +57,7 @@ class Runs:
             )
             profiles = {str(t["profileId"]): t.get("name", "") for t in user["tables"]}
             for item in plan:
-                title = titles.get((item.label, item.profile, item.course_id), {})
+                title = title_for(item.label, item.profile, item.course_id)
                 courses.append(
                     {
                         "label": item.label,

@@ -38,7 +38,7 @@ export function coursesFor(account) {
   return account.tables.flatMap(table => ids(table).map(id => {
     const profileId = table.profileId;
     const row = state.catalogs.get(account.label)?.get(profileId)?.get(id)
-      ?? state.catalogs.get(null)?.get(profileId)?.get(id);
+      ?? state.catalogs.get(null)?.get(profileId)?.get(id) ?? table.details[id];
     return {label: account.label, profileId, table: tableName(table), id, ...row};
   }));
 }

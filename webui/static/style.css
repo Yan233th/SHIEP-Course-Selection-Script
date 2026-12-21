@@ -194,6 +194,10 @@ dialog .buttons { margin-top: 24px; }
 #log { max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.8 ui-monospace, monospace; }
 .check-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; padding: 8px 0; font-size: 14px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 
+@media (min-width: 841px) and (min-height: 520px) {
+  aside { position: sticky; top: 18px; }
+  #selected { max-height: calc(100dvh - 245px); overflow-y: auto; }
+}
 @media (max-width: 840px) {
   .catalog-grid { grid-template-columns: minmax(0, 1fr); }
   .scope { gap: 8px 18px; }
@@ -234,7 +238,8 @@ dialog .buttons { margin-top: 24px; }
   .search { flex-basis: 100%; }
   .item-head .buttons { gap: 0; }
   .scope label:has(select) { max-width: calc(50% - 7px); }
-  #jump { margin-left: 0; flex-basis: 48%; text-align: left; }
+  #jump { margin-left: 0; }
+  .scope:has(#source-option[hidden]) #jump { flex-basis: 48%; text-align: left; }
   #query { margin-left: auto; }
   #run-page .buttons { gap: 8px; }
   .legend { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }

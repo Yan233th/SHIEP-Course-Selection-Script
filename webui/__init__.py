@@ -63,6 +63,7 @@ class Interface:
         self.settings = Settings(path)
         self.runs = Runs()
         self.titles = {}
+        self.revision = None
         self.query_lock = asyncio.Lock()
 
     async def demo(self, app):
@@ -81,21 +82,44 @@ class Interface:
         if self.query_lock.locked():
             raise web.HTTPConflict(text="查询进行中，请稍后重试")
 
+    def read(self, revision=None):
+        config, view = self.settings.read(revision)
+        if self.revision != view["revision"]:
+            self.titles.clear()
+            self.revision = view["revision"]
+        return config, view
+
+    def title(self, label, profile, course_id):
+        return self.titles.get((label, profile), {}).get(course_id) or self.titles.get(
+            (None, profile), {}
+        ).get(course_id, {})
+
+    def config_response(self, view):
+        for account in view["accounts"]:
+            for table in account["tables"]:
+                table["details"] = {
+                    cid: info
+                    for cid in table["course_ids"]
+                    if (info := self.title(account["label"], table["profileId"], cid))
+                }
+        return web.json_response(view)
+
     async def config(self, request):
-        return web.json_response(self.settings.read()[1])
+        return self.config_response(self.read()[1])
 
     async def save(self, request):
         data = await body(request)
         self.require_idle()
         view = self.settings.save(data)
-        if data["action"] != "plan":
+        if data["action"] != "plan" or data["revision"] != self.revision:
             self.titles.clear()
-        return web.json_response(view)
+        self.revision = view["revision"]
+        return self.config_response(view)
 
     async def query(self, request):
         data = await body(request)
         self.require_idle()
-        config, _ = self.settings.read(field(data.get("revision")))
+        config, _ = self.read(field(data.get("revision")))
         async with self.query_lock:
             match request.match_info["action"]:
                 case "validate":
@@ -121,11 +145,10 @@ class Interface:
                         profiles = [data["profileId"]]
                     result = await catalog(config, user, profiles)
                     for pid, rows in result["tables"].items():
-                        for row in rows:
-                            self.titles[label, pid, row["id"]] = {
-                                "name": row["name"],
-                                "teacher": row["teacher"],
-                            }
+                        self.titles[label, pid] = {
+                            row["id"]: {key: row[key] for key in ("name", "teacher", "credits")}
+                            for row in rows
+                        }
                     return web.json_response(result)
                 case "check":
                     user = get_user(config, data["label"]) if "label" in data else inquiry_account(config)
@@ -147,8 +170,8 @@ class Interface:
     async def start(self, request):
         data = await body(request)
         self.require_idle()
-        config, _ = self.settings.read(field(data.get("revision")))
-        run_id = self.runs.start(config, data, self.titles)
+        config, _ = self.read(field(data.get("revision")))
+        run_id = self.runs.start(config, data, self.title)
         return web.json_response({"id": run_id}, status=201)
 
     async def stop(self, request):

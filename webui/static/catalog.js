@@ -85,8 +85,11 @@ function drawResults(reset = true) {
   visible = all.filter(row => matches(row, query));
   const pages = Math.ceil(visible.length / PAGE_SIZE);
   page = Math.max(0, Math.min(page, pages - 1));
-  const loaded = filteredProfiles().some(t => state.catalogs.get(source())?.has(t.profileId));
-  $('count').textContent = loaded ? (all.length === visible.length ? visible.length : visible.length + ' / ' + all.length) + ' 门' : '';
+  const scope = filteredProfiles();
+  const loaded = scope.filter(t => state.catalogs.get(source())?.has(t.profileId)).length;
+  const count = all.length === visible.length ? visible.length : visible.length + ' / ' + all.length;
+  $('count').textContent = loaded ? meta(count + ' 门',
+    loaded < scope.length ? '已查 ' + loaded + ' / ' + scope.length + ' 张课表' : '') : '';
   $('export').disabled = !visible.length;
   const empty = $('course-empty');
   empty.replaceChildren();
@@ -141,7 +144,8 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     const hasCourses = tables.some(t => ids(t).length);
     $('add-ids').disabled = locked || !tables.length;
     $('query').disabled = locked || !profiles().length;
-    $('check').disabled = locked || !(hasCourses || rows().length);
+    const hasCatalog = filteredProfiles().some(t => state.catalogs.get(source())?.get(t.profileId)?.size);
+    $('check').disabled = locked || !(hasCourses || hasCatalog);
     $('review').textContent = running() ? '查看运行' : '准备选课';
     $('review').disabled = !running() && (!hasCourses || state.busy);
     $('save').disabled = locked || !state.edits.size;
@@ -200,6 +204,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       $('selected').append(group);
     }
     $('selected-count').textContent = courses.length + ' 门';
+    $('jump').textContent = courses.length ? '查看待选 ' + courses.length : '查看待选';
     $('selection-empty').hidden = courses.length > 0;
     $('selection-empty').textContent = state.account ? '还没有待选课程。' : '请先添加选课账号。';
     $('total').textContent = unknown ? '—' : Number(credits.toFixed(2));
