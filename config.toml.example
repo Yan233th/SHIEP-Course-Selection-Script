@@ -2,7 +2,7 @@
 USE_PROXY = false  # Set to true to enable SOCKS5 proxy globally
 
 [proxies]
-all = "socks5://127.0.0.1:114514"
+all = "socks5://127.0.0.1:1080"
 
 # ============================================================
 # User Selection Configurations
@@ -14,6 +14,7 @@ label = "User_Alice"
 
 [[USER_CONFIGS.tables]]
 profileId = "114514"
+name = "通识选修"  # Optional display name
 course_ids = [
   "COURSEID_A1",
   "COURSEID_A2",
@@ -46,7 +47,7 @@ JSESSIONID = "BOB_SESSION_ID_HERE"
 SERVERNAME = "c2"
 
 # ============================================================
-# Inquiry Configuration
+# Optional inquiry account. The CLI falls back to the first selection account.
 # ============================================================
 
 [INQUIRY_USER_DATA]

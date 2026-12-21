@@ -1,31 +1,36 @@
-# Technical Analysis: Logic and Characteristics of the Access System
+# Sessions and scheduling
 
-This document provides a formal summary of the underlying technical logic and characteristics implemented to interface with the target state-heavy management platform.
+## Registrar requests
 
-## 1. Contextual Sequence Activation (Sequential Navigation)
-The target system employs a non-RESTful, state-dependent architecture where specific server-side "contexts" must be activated before data operations can occur.
-- **Obstacle**: Direct requests to functional endpoints result in session errors or 500-range status codes because the server lacks the necessary navigation history.
-- **Solution**: The system implements a linear warm-up protocol. By sequentially invoking the Entry Portal, the Profile Initialization endpoint, and the Data Synchronization endpoint, it forces the server-side state machine to bind the user's session to a specific operational context (Profile ID).
+The CLI and the web server call the same code in [eams.py](eams.py). Each account has its own `aiohttp.ClientSession`. Redirects are disabled so that login redirects can be reported explicitly.
 
-## 2. Stateless-to-Stateful Session Management
-The system transforms asynchronous, stateless HTTP clients into state-aware agents using persistent session containers.
-- **Logic**: Utilizing `aiohttp.ClientSession`, the system maintains a consistent `JSESSIONID` and header state across multiple requests.
-- **Performance**: By executing the activation sequence and the high-frequency execution loop within the same session, the system benefits from TCP connection reuse (Keep-Alive), minimizing latency during time-sensitive operations.
+- Validation opens `stdElectCourse.action`.
+- A catalog query opens the entry and activates each requested table with `!defaultPage.action` before reading `!data.action`. The client requests `!queryStdCount.action` once for the term. Direct availability checks use only the counts endpoint.
+- Selection opens the entry, activates a table on first use, and submits one lesson per `!batchOperator.action` request. The scheduler can work from saved IDs without downloading a catalog.
+- [course_data.py](course_data.py) reads JSON and common JavaScript object literals without executing remote code. Numeric strings are accepted for enrollment counts. Missing or malformed counts are reported as unknown.
 
-## 3. Adaptive Structural Polymorphism
-The system is designed to handle heterogeneous data structures while maintaining a unified activation logic.
-- **Characteristics**: The logic identifies the configuration type—distinguishing between complex "Selection Tables" and flat "Inquiry Lists"—to dynamically discover and activate multiple Profile IDs. This allows a single account to hold multiple valid server-side contexts concurrently.
+## Order and retry behavior
 
-## 4. Interleaved Task Scheduling
-To optimize throughput and bypass rate-limiting heuristics, the system implements an interleaved queuing mechanism.
-- **Mechanism**: Instead of processing course tasks in a strict linear order per user, the system interleaves tasks from different sub-tables. 
-- **Efficiency**: This distribution prevents the engine from hammering a single endpoint with identical parameters in rapid succession, reducing the footprint of the automation while maintaining high concurrency via asynchronous coroutines.
+[main_select_courses.py](main_select_courses.py) runs accounts concurrently. Within an account it interleaves tables in configuration order, taking the first course from each table, then the second and so on. Submissions are sequential with a 200 ms gap after a response. A delayed course yields to other eligible courses.
 
-## 5. Decision-Based Execution Resilience
-The system distinguishes between terminal errors and transient state-based obstacles.
-- **Standard Mode**: Recognizes definitive failure signals (e.g., "Full Capacity" or "Conflict") to terminate tasks and preserve resources.
-- **Persistent Sniper Mode**: Redefines transient failures as retryable states. It implements an "Endless" logic that pushes failed tasks back into a double-ended queue, allowing for indefinite retries until the server-side state changes (e.g., a slot becomes available).
+| Result | Behavior |
+| --- | --- |
+| Confirmed or already selected | Finish that course |
+| Full | Finish in standard mode. In continuous mode wait 2, 4, 8, 16 and then 30 seconds between attempts |
+| Table closed | Finish that table in standard mode. In continuous mode wait five seconds before reactivation. Other open tables can proceed |
+| Entry closed | Apply the opening policy to the account |
+| HTTP 503 on submission | Defer that course with increasing delays. Standard mode allows three attempts |
+| Rate limit | Pause the account with increasing delays and respect `Retry-After`. Standard mode stops after three consecutive responses |
+| Expired login | Stop the account and report its pending courses |
+| Conflict or rejection | Finish that course |
+| Timeout after submission or unclear receipt | Mark the result for manual confirmation. Never retry it automatically |
 
-## 6. Heuristic JSON Recovery
-The target system's legacy endpoints often return non-standard or malformed JSON data.
-- **Solution**: The system includes a heuristic parsing layer that utilizes regex-based sanitization to fix unquoted keys and non-standard delimiters, ensuring data integrity even when the target platform deviates from standard API protocols.
+For a retryable course, a floating-point penalty starts at 1 and is multiplied by 1.2 on each deferral. The integer part determines the insertion index in the remaining queue, capped at the queue length. A closed table does not increase the penalty. The scheduler waits until a course is eligible or a stop is requested.
+
+## Web lifecycle
+
+The browser sends a configuration revision, selected account labels and the chosen mode. The server reads a fresh plan and rejects stale revisions or duplicate starts. One job runs at a time. Stop targets a specific run ID. It interrupts cooldowns and allows in-flight submissions to return.
+
+The browser subscribes to server-sent events. A new connection receives a snapshot, then changes to individual courses. The service retains the last run, up to 160 log lines and the latest 24 receipts per course, with the total attempt count. Slow connections receive a fresh snapshot when the pending event queue fills. Closing a browser tab does not cancel a job.
+
+The demo runs the same code with a temporary TOML file and a local HTTP service from [demo/mock_eams.py](demo/mock_eams.py). Its sample responses cover success, duplicate selection, missing counts, full courses and a transient failure. Live behavior still depends on the campus network, login state and the university's current responses.

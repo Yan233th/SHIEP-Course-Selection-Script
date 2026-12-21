@@ -1,72 +1,72 @@
-# Course Selection Engine
+# SHIEP course selection
 
-An asynchronous automation tool for course registration, inquiry, and session management. This engine is designed to handle state-heavy legacy systems by simulating required navigation paths and maintaining persistent session states.
+Use the browser or CLI to look up courses, check enrollment, validate login cookies and submit selections for one or more accounts. Both interfaces use the same Python client, scheduler and `config.toml`. The web interface has no frontend build step.
 
-## Technical Context
-The system requires specific session activation sequences to prevent server-side errors. For a detailed technical analysis of the underlying access logic, refer to: [about_access_permissions.md](about_access_permissions.md).
+## Start locally
 
-## Installation
+Install Python 3.12+ and `uv`, then run the demo from the project root. The first run prepares the environment from `uv.lock`.
 
-This project requires Python 3.12+ and uses `uv` for dependency management.
-
-1. Install the environment and dependencies:
-```bash
-uv sync
+```sh
+uv run --frozen main.py --web --demo
 ```
 
-## Configuration Guide
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). **本地模拟教务** means the app is using two sample accounts, temporary settings and a local HTTP registrar. Restarting resets the demo. Do not enter real credentials in the demo.
 
-Configuration is managed via `config.toml`. Copy the template to begin:
-```bash
-cp config.toml.example config.toml
+To try a run, select courses from both tables. The long course taught by 陆川 returns a 503 on its first attempt. 音乐聆听与作品赏析 is full. Start a normal run or enable **持续抢课** and use **停止运行** to stop waiting for seats.
+
+### Connect to the university
+
+```sh
+uv run --frozen main.py --web --port 8766
 ```
 
-### 1. Account Cookies
-Required for all operations.
-- **How to obtain**: Open the course system in a browser, press `F12`, and navigate to **Application** -> **Storage** -> **Cookies**.
-- **Values**: Copy the values for `JSESSIONID` and `SERVERNAME`.
-- **Expiry**: If the script returns `302` redirects, your cookies have expired and must be updated in `config.toml`.
+Open [127.0.0.1:8766](http://127.0.0.1:8766/) and check for **学校教务**. You can omit `--port` to use 8765 when it is free. The machine running Python needs access to the campus network or VPN. Opening the page reads local configuration. Confirming a run sends actual course selections.
 
-### 2. Identifying the Profile ID
-The `profileId` is a prerequisite for both inquiry and selection.
-- **How to obtain**: Log in to the course system manually and enter the course selection module. Check the browser address bar for the URL; the `profileId` is the numeric value following the `profileId=` parameter.
-- **Usage**: Enter this ID in `INQUIRY_USER_DATA` to enable searching, and in `USER_CONFIGS` for registration.
+The server binds to `127.0.0.1`. For an SSH session, forward the port from your own computer, for example with `ssh -N -L 8766:127.0.0.1:8766 user@server`. The UI has no separate login. Use a trusted machine where other local users cannot access the port. Anyone who can reach the service can use the configured accounts. Keep it off public networks.
 
-### 3. Fetching Course Information
-With valid cookies and a `profileId`, use the inquiry tool to retrieve specific course details.
-- **Command**: `uv run main.py --inquire`
-- **Function**: This command retrieves course names, teacher information, current enrollment status, and the unique **Course ID**.
-- **Alternative**: Course IDs can also be obtained by inspecting network traffic via browser developer tools (**F12**), though using the `--inquire` function is recommended for efficiency.
-- **Usage**: Copy the **Course ID** from the inquiry results into the `course_ids` list under `USER_CONFIGS` for the registration process.
+## Web workflow
 
-### 4. Proxy and Network Environments
-Configuration of the `USE_PROXY` setting depends on your connection method:
-- **Official VPN (EasyConnect) or Campus Network**: These environments usually provide a direct route to the server, requiring `USE_PROXY` to be set to `False`.
-- **Third-party VPNs (e.g., EasierConnect)**: These environments often require a SOCKS5 proxy to route traffic. Set `USE_PROXY` to `True` and specify the proxy server address and port within the `proxies` dictionary in `config.toml`.
+1. **账号与设置** — Add a selection account and its tables. Each table needs a `profileId` and can have a display name. Enter cookie values, then use **验证** or **验证全部**. A separate inquiry account is optional.
+2. **课程目录** — Choose the account and one or all tables. Click **查询课程**. Expand a course name for its ID, number, category and enrollment. Search by name, teacher, number, ID or category, or use a field such as `teacher=沈清`, `credits=2` or `type=人文艺术`. **导出 CSV** exports all filtered rows across pages.
+3. **待选课程** — Add from the catalog or paste known IDs with **按 ID 添加**. Use the arrows to order courses within a table. Changes stay in the tab until you save. **保存待选** writes all changed tables across accounts. **准备选课** preselects the current account and includes all its nonempty tables.
+4. **选课运行** — Review the checked accounts and use **检查余量** for a fresh count. An unknown count is distinct from a full course. **开始选课** opens a final confirmation. If there are pending edits, **保存并提交** saves all of them and runs only the checked accounts.
+5. The board groups courses by account and table. Borders show status. Dots record attempts. Click a course for details or expand **运行记录**. Reloading or closing the tab leaves the job running. Reopen the UI to see the latest run or stop it. Stopping waits for outstanding submissions and leaves confirmed courses in place.
 
-### 5. API Parameters
-Configure `ENROLLMENT_DATA_API_PARAMS` with the correct `projectId` and `semesterId`.
-- **How to obtain**: Open the browser developer tools (`F12`), switch to the **Network** tab, and refresh the course system page. Search for `projectId` or `semesterId` within the captured requests to find the values for the current academic term.
+A service restart clears run history and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles. Resolve any **待确认** result in the university system before trying that course again.
 
-## Usage
+## Configuration
 
-Commands are executed via `uv run main.py <command>`.
+The web UI creates `config.toml` in the working directory on the first save. To configure it manually, start with [config.toml.example](config.toml.example) and replace the sample values. Leave an existing file in place.
 
-### Available Commands
-- `--start` : Executes the registration process for all users defined in `USER_CONFIGS`.
-  - `--endless`: Optional flag to retry indefinitely until successful. Used for sniping courses as they become available.
-- `--inquire`: Interactive mode to search for courses and check enrollment status. Requires a valid `profileId`.
-- `--validate`: Batch verification of cookie validity for all accounts.
-- `--check`: Real-time verification of course capacity and current enrollment status for courses in your config.
-- `--help`: Displays the command help menu.
+- **Cookies** — Sign in through the university portal. In browser developer tools, find the site cookies in Application or Storage. Copy the values of `JSESSIONID` and `SERVERNAME`. Update them after login expiry. Saved values are kept in plaintext on the server and omitted from the web API. Blank credential fields preserve existing values.
+- **Tables and courses** — Look for `profileId` or `electionProfile.id` in the course table URL or its requests in the Network panel. `course_ids` contains lesson IDs in priority order. A course number and a lesson ID are different fields.
+- **Inquiry** — `INQUIRY_USER_DATA` supports one profile ID or a list. The CLI uses this account for inquiry and counts, falling back to the first selection account. On the web, choose **独立查询账号** to query its catalog. When a profile differs, select the destination table explicitly.
+- **Counts** — Copy `projectId` and `semesterId` for the current term from the enrollment request in the Network panel. Missing or unavailable counts still allow course lookup.
+- **Network** — Leave `USE_PROXY` off for direct campus access. If your VPN provides a local proxy, enable it and specify its SOCKS5 or HTTP address. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
-## Characteristics
+Saves replace the TOML file atomically and retain unrelated fields. The TOML writer removes comments and reformats the file. If another tab or the CLI changes the file, refresh before saving or starting a run. Do not commit `config.toml`.
 
-- **Asynchronous Concurrency**: Built with `asyncio` and `aiohttp` for efficient multi-account management.
-- **Session Activation**: Automated pre-access routine to satisfy server-side state requirements.
-- **Rate Limit Protection**: Implements sequential activation and task interleaving to avoid triggering IP or session-based frequency limits.
-- **Data Sanitization**: Built-in recovery for non-standard JSON responses from legacy endpoints.
+## CLI
 
-## Maintenance and Safety
-- HTTPS requests verify the server certificate and hostname using the system trust store. If your campus uses a private CA, set `SSL_CERT_FILE` to the path of a trusted PEM CA bundle before starting the script.
-- **Termination**: Use `Ctrl+C` to stop the process safely.
+Run `uv run --frozen main.py` with one command.
+
+| Command | Action |
+| --- | --- |
+| `--web [--demo] [--port PORT]` | Start the local web server |
+| `--inquire` | Search courses, export CSV or add a result to a table |
+| `--add` | Add known course IDs without a lookup |
+| `--validate` | Check the configured logins |
+| `--check` | Report available, full and unknown counts for saved courses |
+| `--start [--endless]` | Submit all configured selection accounts |
+| `--help` | Show command help |
+
+Use Ctrl+C to exit. The standard mode finishes after definitive results and bounded retries. `--endless` waits for opening and retries full courses. Conflicts, expired sessions and ambiguous submissions need attention. See [session and scheduling behavior](about_access_permissions.md) for details.
+
+## Tests
+
+Both commands use isolated temporary data and loopback HTTP servers.
+
+```sh
+uv run --frozen python -m unittest discover -s tests
+uv run --frozen python -m demo.mock_eams
+```
