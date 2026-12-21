@@ -91,6 +91,29 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with Registrar(config, user):
                 connector.assert_called_once()
 
+    async def test_proxy_edit_preserves_titles_for_reload_and_selection(self):
+        await self.post("catalog", label="林同学", profileId="general")
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": "林同学", "profileId": "general", "course_ids": ["g1"]}],
+        )
+        await self.post(
+            "config",
+            action="network",
+            projectId="1",
+            semesterId="demo-term",
+            useProxy=True,
+            proxy="socks5://127.0.0.1:1080",
+        )
+        view = await (await self.client.get("/api/config")).json()
+        self.assertEqual(view["accounts"][0]["tables"][0]["details"]["g1"]["teacher"], "沈清")
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            result = (await self.event(events, "finished"))["run"]
+        self.assertEqual(result["courses"][0]["teacher"], "沈清")
+        self.assertEqual(result["courses"][0]["status"], "selected")
+
     async def test_idle_ui_and_static_assets_are_local(self):
         with patch.object(Registrar, "request") as network:
             async with TestClient(TestServer(make_app(self.path))) as client:

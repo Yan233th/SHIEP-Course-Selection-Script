@@ -109,7 +109,7 @@ export function initSettings({task, save, savePlan}) {
     $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
     $('save-pending').hidden = !state.edits.size || running();
     $('config-hint').textContent = running() ? '选课运行结束后即可修改设置。'
-      : state.edits.size ? '修改设置前，请先保存待选课程。'
+      : state.edits.size ? '修改账号前，请先保存待选课程。'
       : state.config.demo ? '本地演示用临时配置，服务重启后还原。请勿填写真实凭据。'
       : '设置和待选课程保存到服务器上的 config.toml，命令行会读取同一份配置。';
   }

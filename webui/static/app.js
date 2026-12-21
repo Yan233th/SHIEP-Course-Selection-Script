@@ -27,11 +27,13 @@ async function task(status, title, work) {
 }
 
 function update(config, action, preferred) {
+  const sameTerm = action === 'network' && config.projectId === state.config.projectId &&
+    config.semesterId === state.config.semesterId;
   state.config = config;
   state.account = config.accounts.find(a => a.label === preferred) ?? config.accounts[0] ?? null;
   state.inquiry = !!config.inquiry && (!state.account || state.inquiry);
-  state.edits.clear();
-  if (action !== 'plan') {
+  if (action === 'plan') state.edits.clear();
+  if (action !== 'plan' && !sameTerm) {
     state.catalogs.clear();
     state.counts.clear();
     notice('catalog-status');
@@ -44,8 +46,8 @@ function update(config, action, preferred) {
 }
 
 async function save(data) {
-  if (state.edits.size && data.action !== 'plan') {
-    throw new Error('请先在课程目录中保存或撤销待选修改。');
+  if (state.edits.size && !['plan', 'network'].includes(data.action)) {
+    throw new Error('修改账号前，请先保存或撤销待选修改。');
   }
   const config = await api('config', data);
   update(config, data.action, data.action === 'account' ? data.label.trim() : state.account?.label);

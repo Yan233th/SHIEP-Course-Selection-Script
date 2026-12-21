@@ -32,10 +32,12 @@ export const state = {
 
 export const running = () => ['running', 'stopping'].includes(state.run?.state);
 export const source = () => state.inquiry ? null : state.account?.label;
-export const ids = table => state.edits.get(table)?.course_ids ?? table.course_ids;
+// Saving network settings replaces the config objects while drafts stay in this tab.
+export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);
+export const ids = (table, account) => state.edits.get(tableKey(table, account))?.course_ids ?? table.course_ids;
 
 export function coursesFor(account) {
-  return account.tables.flatMap(table => ids(table).map(id => {
+  return account.tables.flatMap(table => ids(table, account).map(id => {
     const profileId = table.profileId;
     const row = state.catalogs.get(account.label)?.get(profileId)?.get(id)
       ?? state.catalogs.get(null)?.get(profileId)?.get(id) ?? table.details[id];

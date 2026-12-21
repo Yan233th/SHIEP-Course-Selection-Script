@@ -1,5 +1,5 @@
 import {$, api, button, capacity, checkCounts, coursesFor, el, ids, meta, notice, running,
-        source, splitIds, state, tableName} from './common.js';
+        source, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
 const fields = ['id', 'no', 'name', 'teacher', 'type', 'credits', 'enrolled', 'limit'];
@@ -160,8 +160,9 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
 
   function edit(table, values) {
     if (state.busy || running()) return;
-    if (values.join() === table.course_ids.join()) state.edits.delete(table);
-    else state.edits.set(table, {label: state.account.label, profileId: table.profileId, course_ids: values});
+    const key = tableKey(table);
+    if (values.join() === table.course_ids.join()) state.edits.delete(key);
+    else state.edits.set(key, {label: state.account.label, profileId: table.profileId, course_ids: values});
     drawSelected();
     edited();
   }

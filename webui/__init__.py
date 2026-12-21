@@ -63,6 +63,7 @@ class Interface:
         self.runs = Runs()
         self.titles = {}
         self.revision = None
+        self.term = None
         self.query_lock = asyncio.Lock()
 
     async def demo(self, app):
@@ -81,11 +82,16 @@ class Interface:
         if self.query_lock.locked():
             raise web.HTTPConflict(text="查询进行中，请稍后重试")
 
+    def sync_titles(self, view, previous=None):
+        term = view["projectId"], view["semesterId"]
+        if self.revision != (previous or view["revision"]) or self.term != term:
+            self.titles.clear()
+        self.revision = view["revision"]
+        self.term = term
+
     def read(self, revision=None):
         config, view = self.settings.read(revision)
-        if self.revision != view["revision"]:
-            self.titles.clear()
-            self.revision = view["revision"]
+        self.sync_titles(view)
         return config, view
 
     def title(self, label, profile, course_id):
@@ -110,9 +116,8 @@ class Interface:
         data = await body(request)
         self.require_idle()
         view = self.settings.save(data)
-        if data["action"] != "plan" or data["revision"] != self.revision:
-            self.titles.clear()
-        self.revision = view["revision"]
+        previous = data["revision"] if data["action"] in ("plan", "network") else None
+        self.sync_titles(view, previous)
         return self.config_response(view)
 
     async def query(self, request):
