@@ -37,7 +37,9 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
     if (
         300 <= status < 400
         or status in (401, 403)
-        or re.search(r'请(先|重新)?登[录陆]|登录已失效|<input\b[^>]*type=["\']?password\b', text, re.I)
+        or re.search(
+            r'请(先|重新)?登[录陆]|登录已失效|<input\b[^>]*type\s*=\s*["\']?password\b', text, re.I
+        )
     ):
         raise EamsError("expired", "登录失效或无权访问，请检查 Cookie")
     if status == 429 or "过快" in text or "请求过于频繁" in text:
@@ -65,6 +67,8 @@ def selection_receipt(text):
         raise EamsError("full", "名额已满")
     if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
         raise EamsError("rejected", "教务系统拒绝选课，请检查选课条件")
+    if re.search(r"(?:未|不)(?:能)?(?:选课|操作)?成功|成功[：:]?0门", text):
+        raise EamsError("unknown", "回执未确认选课成功，请到教务系统核对")
     if any(word in text for word in ("选课成功", "操作成功")) or text.lower() in (
         "成功",
         "success",
@@ -134,10 +138,14 @@ class Registrar:
             raise EamsError("network", "请求超时或连接中断，请检查网络或校园 VPN") from exc
 
     async def enter(self):
-        await self.request(".action")
+        text = await self.request(".action")
+        if not text.strip():
+            raise EamsError("invalid", "选课入口返回空白页面，无法验证登录状态")
 
     async def activate(self, profile):
-        await self.request("!defaultPage.action", params={"electionProfile.id": profile})
+        text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
+        if not text.strip():
+            raise EamsError("rejected", "课表未能加载，未提交选课")
 
     async def select(self, profile, course_id):
         text = await self.request(

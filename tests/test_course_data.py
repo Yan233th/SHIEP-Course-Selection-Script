@@ -1,7 +1,8 @@
 import unittest
+from unittest.mock import AsyncMock
 
 from course_data import course_info, counts, filter_courses, parse_course_json, profile_ids
-from eams import EamsError, check_response, retry_after
+from eams import EamsError, Registrar, check_response, retry_after
 
 
 class CourseDataTests(unittest.TestCase):
@@ -13,7 +14,7 @@ class CourseDataTests(unittest.TestCase):
         )
         data = parse_course_json("var count = {123:{sc:'02',lc:5}};", dict)
         row = course_info(rows[0], data)
-        self.assertEqual(row["name"], """O'Hare, "A:B" """.strip())
+        self.assertEqual(row["name"], 'O\'Hare, "A:B"')
         self.assertEqual(row["id"], "123")
         self.assertEqual(row["enrolled"], 2)
         self.assertEqual(row["limit"], 5)
@@ -45,3 +46,13 @@ class CourseDataTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, code)
         self.assertEqual(retry_after("12"), 12)
         self.assertEqual(retry_after("invalid"), 0)
+
+
+class PortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blank_pages_are_not_valid_sessions(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock(return_value="  ")
+        with self.assertRaises(EamsError):
+            await registrar.enter()
+        with self.assertRaises(EamsError):
+            await registrar.activate("123")

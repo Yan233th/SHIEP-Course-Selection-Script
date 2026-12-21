@@ -45,8 +45,9 @@ class Runs:
         labels = data.get("labels")
         endless = data.get("endless", False)
         require(isinstance(labels, list) and labels and type(endless) is bool, "请选择运行账号")
-        users = [get_user(config, field(label)) for label in labels]
-        require(len(set(labels)) == len(users), "请勿重复选择账号")
+        labels = [field(label) for label in labels]
+        require(len(set(labels)) == len(labels), "请勿重复选择账号")
+        users = [get_user(config, label) for label in labels]
         job = Selection(config, users, endless=endless)
         courses = []
         for user, plan in job.plans:

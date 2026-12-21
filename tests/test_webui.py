@@ -84,6 +84,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", status=409, revision="old", action="remove", label="林同学")
         await self.post("runs", status=400, labels=[])
         await self.post("runs", status=400, labels=["林同学"])
+        await self.post("runs", status=400, labels=["林同学", " 林同学"])
 
     async def test_query_and_partial_failure(self):
         result = await self.post("catalog", label="林同学")

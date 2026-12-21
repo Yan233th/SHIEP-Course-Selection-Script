@@ -51,9 +51,16 @@ def get_user(config, label):
 
 
 def account_view(user, *, inquiry=False):
+    require(isinstance(user, dict))
     cookies = user.get("cookies", {})
+    require(
+        isinstance(cookies, dict) and all(isinstance(v, str) for v in cookies.values()),
+        "Cookie 值需为字符串",
+    )
+    label = user.get("label", "查询账号" if inquiry else "")
+    require(field(label) == label, "账号名称首尾不能有空格")
     data = {
-        "label": field(user.get("label", "查询账号" if inquiry else "")),
+        "label": label,
         "configured": all(cookies.get(key) for key in ("JSESSIONID", "SERVERNAME")),
     }
     if inquiry:
@@ -74,6 +81,10 @@ def account_view(user, *, inquiry=False):
 
 
 def public_config(config):
+    require(isinstance(config.get("USER_CONFIGS", []), list), "USER_CONFIGS 需为数组")
+    require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY 需为布尔值")
+    for key in ("proxies", "INQUIRY_USER_DATA", "ENROLLMENT_DATA_API_PARAMS"):
+        require(isinstance(config.get(key, {}), dict), f"{key} 需为表")
     accounts = [account_view(u) for u in config.get("USER_CONFIGS", [])]
     require(len({a["label"] for a in accounts}) == len(accounts), "账号名称不能重复")
     inquiry = config.get("INQUIRY_USER_DATA")
@@ -83,7 +94,7 @@ def public_config(config):
         "inquiry": account_view(inquiry, inquiry=True) if inquiry else None,
         "projectId": str(term.get("projectId", "")),
         "semesterId": str(term.get("semesterId", "")),
-        "useProxy": bool(config.get("USE_PROXY")),
+        "useProxy": config.get("USE_PROXY", False),
         "hasProxy": bool(config.get("proxies", {}).get("all")),
     }
 
@@ -201,9 +212,14 @@ class Settings:
             raise StaleConfig("配置已在其他位置更改，请刷新页面后重试")
         try:
             config = tomllib.loads(raw.decode())
-            require(self.demo or config.get("EAMS_ORIGIN", DEFAULT_ORIGIN) == DEFAULT_ORIGIN)
+            require(
+                self.demo or config.get("EAMS_ORIGIN", DEFAULT_ORIGIN) == DEFAULT_ORIGIN,
+                "正式模式只允许学校教务地址",
+            )
             view = public_config(config)
-        except (KeyError, TypeError, AttributeError, ValueError, ConfigError) as exc:
+        except ConfigError as exc:
+            raise ConfigError(f"请检查 config.toml。{exc}") from exc
+        except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
             raise ConfigError("config.toml 格式有误，请检查文件。原文件已保留。") from exc
         return config, {**view, "revision": version, "demo": self.demo}
 

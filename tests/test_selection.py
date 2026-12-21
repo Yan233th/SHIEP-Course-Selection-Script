@@ -35,10 +35,22 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(queue.index(item), pos)
 
     def test_never_assume_success(self):
-        for text in ("", "<html><script>选课成功</script></html>", "未获取到结果"):
+        for text in (
+            "",
+            "<html><script>选课成功</script></html>",
+            "未获取到结果",
+            "未选课成功",
+            "选课成功0门",
+        ):
             with self.assertRaises(EamsError) as caught:
                 selection_receipt(text)
             self.assertEqual(caught.exception.code, "unknown")
+
+    def test_course_list_must_not_be_split_into_characters(self):
+        user = account()
+        user["tables"][0]["course_ids"] = "123"
+        with self.assertRaises(ValueError):
+            interleave(user)
 
     async def test_auth_failure_skips_pending(self):
         run = Selection({}, [account()], endless=True)

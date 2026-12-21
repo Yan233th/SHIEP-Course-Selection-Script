@@ -107,3 +107,16 @@ class SettingsTests(unittest.TestCase):
                     ],
                 )
             self.assertEqual(self.path.read_bytes(), before)
+
+    def test_reject_malformed_or_redirected_config(self):
+        for data in [
+            {"USER_CONFIGS": {}},
+            {"USE_PROXY": "false"},
+            {"EAMS_ORIGIN": "http://127.0.0.1:8123"},
+            {"INQUIRY_USER_DATA": {"cookies": {"JSESSIONID": 123}}},
+        ]:
+            write_config(self.path, data)
+            before = self.path.read_bytes()
+            with self.assertRaises(ConfigError):
+                self.create()
+            self.assertEqual(before, self.path.read_bytes())

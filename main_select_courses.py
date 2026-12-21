@@ -37,9 +37,12 @@ class Course:
 def interleave(user):
     tables = {}
     for table in user.get("tables", []):
-        profile = str(table.get("profileId") or "").strip()
-        if not profile:
+        pid = table.get("profileId")
+        if pid is None or not str(pid).strip():
             continue
+        profile = str(pid).strip()
+        if not isinstance(table.get("course_ids", []), list):
+            raise ValueError("course_ids must be a list")
         courses = tables.setdefault(profile, {})
         for value in table.get("course_ids", []):
             course_id = str(value).strip()
@@ -200,7 +203,11 @@ def print_update(item):
 
 async def main_select_courses(endless=False):
     config = load_config()
-    selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless)
+    try:
+        selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless)
+    except ValueError as exc:
+        print(f"Invalid config.toml: {exc}")
+        return
     if not selection.courses:
         print("No courses configured. Check USER_CONFIGS in config.toml.")
         return
