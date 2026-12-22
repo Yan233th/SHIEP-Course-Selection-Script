@@ -16,6 +16,7 @@ from webui.runs import LOG_LIMIT
 class WebTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        self.demo_random = self.enterContext(patch("demo.mock_eams.random", return_value=0.5))
         self.client = await self.enterAsyncContext(TestClient(TestServer(make_app(self.path, demo=True))))
         self.origin = str(self.client.make_url("/")).rstrip("/")
         self.config = await (await self.client.get("/api/config")).json()
@@ -204,6 +205,39 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.get("/api/events") as events:
             again = (await self.event(events, "finished"))["run"]
         self.assertEqual(again["courses"][0]["status"], "already")
+
+    async def test_demo_transient_failure_does_not_consume_a_seat(self):
+        self.demo_random.return_value = 0
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": "林同学", "profileId": "general", "course_ids": ["g2"]}],
+        )
+        with patch.object(Selection, "wait", AsyncMock(return_value=True)):
+            await self.post("runs", status=201, labels=["林同学"])
+            async with self.client.get("/api/events") as events:
+                run = (await self.event(events, "finished"))["run"]
+        self.assertEqual(run["courses"][0]["receipts"], ["unavailable", "selected"])
+        self.assertEqual((await self.post("check"))["g2"]["enrolled"], 23)
+
+    async def test_demo_releases_one_seat_shared_by_both_accounts(self):
+        labels = ["林同学", "陈同学"]
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": label, "profileId": "major", "course_ids": ["m2"]} for label in labels],
+        )
+        with patch("demo.mock_eams.uniform", return_value=0):
+            await self.post("runs", status=201, labels=labels[:1])
+            async with self.client.get("/api/events") as events:
+                first = (await self.event(events, "finished"))["run"]
+            self.assertEqual(first["courses"][0]["status"], "full")
+            self.assertEqual((await self.post("check"))["m2"]["enrolled"], 39)
+            await self.post("runs", status=201, labels=labels, previous=first["id"])
+            async with self.client.get("/api/events") as events:
+                second = (await self.event(events, "finished"))["run"]
+            self.assertCountEqual([c["status"] for c in second["courses"]], ["selected", "full"])
+            self.assertEqual((await self.post("check"))["m2"]["enrolled"], 40)
 
     async def test_stop_interrupts_endless_wait(self):
         await self.post(

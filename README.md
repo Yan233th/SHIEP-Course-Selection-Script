@@ -12,7 +12,9 @@ uv run --frozen main.py --web --demo
 
 Open [127.0.0.1:8765](http://127.0.0.1:8765/). **Local demo** means the app is using two sample accounts, temporary settings and a local HTTP registrar. Restarting resets the demo. Do not enter real credentials in the demo.
 
-The demo keeps course titles and instructor names in Chinese. To try a run, search for `id=g3`, add the course, then do the same for `id=g4` and `id=m1`. This plan spans both tables. The first attempt for `g3` returns HTTP 503 and `g4` is full. Choose **Review** and **Start run**. If you enable **Keep trying**, use **Stop run** to stop waiting for seats.
+The demo keeps course titles and instructor names in Chinese. Search for `id=g3` and add it, then do the same for `id=m2`. Choose **Review**, enable **Keep trying** and click **Start run**.
+
+Each account gets HTTP 503 on its first attempt at `g3`. For other courses with open seats, each account has a 20% chance of getting a single 503. The first time `m2` reports that it’s full, a student drops the course after a random delay of 1–5 seconds. Only one account can take that seat. The course `g4` stays full. Use **Stop run** to stop waiting.
 
 ### Connect to the university
 

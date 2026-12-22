@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from random import random, uniform
 
 import tomli_w
 from aiohttp import web
@@ -37,11 +38,19 @@ def demo_config(origin):
     }
 
 
-def make_target():
+def make_target(*, randomize=True):
     profiles = json.loads(Path(__file__).with_name("courses.json").read_text(encoding="utf-8"))
     catalog = {c["id"]: c for courses in profiles.values() for c in courses}
     selected = set()
     transient_failures = set()
+    drop = None
+
+    def release_seat(course):
+        course["enrolled"] = int(course["enrolled"]) - 1
+
+    async def cancel_drop(app):
+        if drop is not None:
+            drop.cancel()
 
     @web.middleware
     async def verify_request(request, handler):
@@ -83,6 +92,7 @@ def make_target():
         )
 
     async def enroll(request):
+        nonlocal drop
         form = await request.post()
         course_id, _, flags = form.get("operator0", "").partition(":")
         courses = profiles.get(request.query.get("profileId"), [])
@@ -95,17 +105,19 @@ def make_target():
         course = catalog[course_id]
         selection = (request.cookies["JSESSIONID"], course_id)
         status = 200
-        # Give the real CLI one retry to display for this demo course.
-        if course_id == "g3" and selection not in transient_failures:
-            transient_failures.add(selection)
-            status, reply = 503, "服务暂不可用（503）"
-        elif selection in selected:
+        if selection in selected:
             reply = "已经选过"
         elif course["limit"] == "N/A":
             # The mock registrar knows the class is full even when public counts are withheld.
             reply = "名额已满"
         elif int(course["enrolled"]) >= int(course["limit"]):
             reply = "名额已满"
+            # One student drops m2 after the first rejection, even if several accounts are waiting.
+            if randomize and course_id == "m2" and drop is None:
+                drop = asyncio.get_running_loop().call_later(uniform(1, 5), release_seat, course)
+        elif selection not in transient_failures and (course_id == "g3" or (randomize and random() < 0.2)):
+            transient_failures.add(selection)
+            status, reply = 503, "服务暂不可用（503）"
         else:
             selected.add(selection)
             course["enrolled"] = int(course["enrolled"]) + 1
@@ -114,6 +126,7 @@ def make_target():
         return web.Response(status=status, text=reply)
 
     app = web.Application(middlewares=[verify_request])
+    app.on_cleanup.append(cancel_drop)
     app.add_routes(
         [
             web.get(BASE + ".action", entry),
@@ -150,7 +163,7 @@ async def cli(directory, option, answers=""):
 
 
 async def main():
-    async with TestServer(make_target(), host="127.0.0.1") as target:
+    async with TestServer(make_target(randomize=False), host="127.0.0.1") as target:
         with tempfile.TemporaryDirectory() as directory:
             config = {
                 "EAMS_ORIGIN": str(target.make_url("/")).rstrip("/"),
