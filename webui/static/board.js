@@ -5,9 +5,10 @@ const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
   selected: 'success', already: 'success', unknown: 'unknown',
 };
-const receipts = {
-  full: '已满', selected: '选课成功', already: '已经选过', expired: '登录失效', conflict: '冲突',
-  unavailable: '服务暂不可用', limited: '请求过快', unknown: '待确认', closed: '未开放', rejected: '被拒绝',
+const outcomes = {
+  full: '名额已满', selected: '选课成功', already: '已经选过', expired: '登录失效', conflict: '选课冲突',
+  unavailable: '教务系统暂不可用', limited: '请求过快', unknown: '结果待确认', closed: '选课未开放',
+  rejected: '提交未通过', network: '连接失败', tls: 'TLS 连接失败', proxy: '代理连接失败',
 };
 const tone = status => tones[status] ?? 'failed';
 const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
@@ -17,26 +18,74 @@ const summaries = [];
 const anchored = 'popoverTargetElement' in HTMLButtonElement.prototype && CSS.supports('position-area: top');
 let plans = [], preview = false, logLimit;
 
-function describe(item) {
-  const name = item.name || 'ID ' + item.id;
-  const result = item.status ? meta(item.message, item.attempts + ' 次尝试') : capacity(item).text;
-  return meta(name, item.teacher, result);
+function attemptCount({status, attempts}) {
+  if (status === 'sending') return '第 ' + attempts + ' 次尝试';
+  if (attempts) return '已尝试 ' + attempts + ' 次';
+  return ['queued', 'waiting'].includes(status) ? '' : '未提交';
+}
+
+function attemptOffset(item) {
+  return item.attempts - item.receipts.length - Number(item.status === 'sending');
+}
+
+function detailLine(left, right, className = '') {
+  const line = el('p', className ? 'detail-line ' + className : 'detail-line');
+  if (left) line.append(el('span', '', left));
+  if (right) line.append(el('span', 'note', right));
+  return line;
+}
+
+function runResult(item) {
+  const result = el('div', 'detail-result');
+  const {receipts, status} = item;
+  const offset = attemptOffset(item);
+  // Stopping or starting another submission leaves the last result intact.
+  const last = receipts.at(-1);
+  const current = status === last || (status === 'retry' && ['full', 'limited', 'unavailable'].includes(last));
+  if (!current) result.append(detailLine(item.message, attemptCount(item), 'current'));
+  let end = receipts.length;
+  while (end > 0) {
+    const code = receipts[end - 1];
+    let start = end - 1;
+    while (start > 0 && receipts[start - 1] === code) start--;
+    const range = start + 1 === end ? offset + end : (offset + start + 1) + '–' + (offset + end);
+    const latest = current && end === receipts.length;
+    result.append(detailLine(latest ? item.message : outcomes[code] ?? '未选中',
+      '第 ' + range + ' 次', latest ? 'current' : 'note'));
+    end = start;
+  }
+  if (offset > 0) result.append(el('p', 'note', '仅显示最近 ' + receipts.length + ' 次结果'));
+  return result;
+}
+
+function seatResult(item) {
+  const {left, enrolled, limit, ratio} = capacity(item);
+  const seats = left === null ? '余量未知' : left ? '剩余 ' + left + ' 个名额' : '名额已满';
+  const count = enrolled == null && limit == null ? '' : '已选 ' + ratio + ' 人';
+  return detailLine(seats, count, 'detail-result current');
 }
 
 function renderDetail(panel, item) {
-  const lines = [
-    meta(item.label, item.table || item.profileId, '课程 ID ' + item.id),
-    meta(item.teacher, item.no, item.type, item.credits != null ? item.credits + ' 学分' : ''),
-  ];
-  if (item.status) lines.push(meta(item.message, item.attempts + ' 次尝试'));
-  else lines.push(meta(capacity(item).text, capacity(item).ratio));
-  if (item.receipts?.length) {
-    const history = item.receipts.map(code => receipts[code] ?? '未选中').join(' → ');
-    lines.push((item.attempts > item.receipts.length ? '近期回执　' : '回执　') + history);
-  }
-  panel.replaceChildren(el('strong', '', item.name || 'ID ' + item.id),
-    ...lines.filter(Boolean).map(line => el('p', '', line)));
+  const info = meta(item.teacher, item.credits != null ? item.credits + ' 学分' : '', item.type);
+  const title = el('strong', '', item.name || '课程 ID ' + item.id);
+  const context = detailLine(meta(item.label, item.table || item.profileId),
+    item.name ? '课程 ID ' + item.id : '', 'detail-context');
+  panel.replaceChildren(title);
+  if (info || item.no) panel.append(detailLine(info, item.no && '课程序号 ' + item.no));
+  panel.append(item.status ? runResult(item) : seatResult(item), context);
 }
+
+const keepStopVisible = new ResizeObserver(entries => {
+  if ($('stop').hidden) return;
+  const button = $('stop').getBoundingClientRect();
+  for (const {target} of entries) {
+    const box = target.getBoundingClientRect();
+    if (box.left < button.right && box.right > button.left &&
+        box.top < button.bottom && box.bottom > button.top) {
+      target.style.positionArea = 'bottom';
+    }
+  }
+});
 
 function courseDetail(strip, item) {
   const panel = el('div', 'course-detail');
@@ -44,7 +93,13 @@ function courseDetail(strip, item) {
     panel.popover = 'auto';
     strip.popoverTargetElement = panel;
     panel.onbeforetoggle = event => {
-      if (event.newState === 'open') renderDetail(panel, item);
+      if (event.newState === 'open') {
+        renderDetail(panel, item);
+        if (running()) keepStopVisible.observe(panel);
+      } else {
+        keepStopVisible.unobserve(panel);
+        panel.style.positionArea = '';
+      }
     };
   } else {
     panel.hidden = true;
@@ -63,18 +118,18 @@ function closeDetail(nextFocus = null) {
   if (panel && !panel.parentElement.contains(nextFocus)) panel.hidePopover();
 }
 
-function paint({cell, strip, panel, dots}, item) {
+function paint({cell, strip, dots}, item) {
   cell.dataset.tone = tone(item.status ?? 'queued');
-  strip.setAttribute('aria-label', describe(item));
-  if (anchored ? panel.matches(':popover-open') : !panel.hidden) renderDetail(panel, item);
+  const result = item.status ? meta(item.message, attemptCount(item)) : capacity(item).text;
+  strip.setAttribute('aria-label', meta(item.name || '课程 ID ' + item.id, item.teacher, result));
   if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
-  const offset = item.attempts - item.receipts.length - Number(item.status === 'sending');
+  const offset = attemptOffset(item);
   dots.replaceChildren();
   if (offset > 0) dots.append('+' + offset);
   item.receipts.forEach((code, i) => {
     const dot = el('i');
     dot.dataset.tone = receiptTone(code);
-    dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (receipts[code] ?? '未选中');
+    dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (outcomes[code] ?? '未选中');
     dots.append(dot);
   });
 }
@@ -83,6 +138,10 @@ function updateCourse(patch, index) {
   const course = state.run.courses[index];
   Object.assign(course, patch);
   paint(cells[index], course);
+  const {panel} = cells[index];
+  if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
+    panel.querySelector('.detail-result').replaceWith(runResult(course));
+  }
 }
 
 function groupBy(items, field) {
@@ -232,14 +291,16 @@ function report(items, node) {
 function summary() {
   const totals = report(state.run.courses, $('progress'));
   for (const {items, count} of summaries) report(items, count);
-  if (totals.unknown) notice('run-message', '有回执无法确认。请到教务系统核对后再决定是否重新提交。', 'error');
+  if (totals.unknown) {
+    notice('run-message', '有 ' + totals.unknown + ' 门课的结果待确认。重新提交前，请先到教务系统核对。', 'unknown');
+  }
   if ($('run-output').open) showLog();
 }
 
 function showLog() {
   const log = $('log');
   const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.textContent = state.run?.log.join('\n') || '等待回执…';
+  log.textContent = state.run?.log.join('\n') || '等待选课结果…';
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 

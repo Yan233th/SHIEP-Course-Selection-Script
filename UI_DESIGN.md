@@ -51,9 +51,11 @@ For single-line controls, the browser reduces the shared `999px` radius to fit. 
 
 Group courses by account, then table. Keep plan order during retries. In each 38px strip, show only the title on the left and the teacher on the right. Use the course ID when the title is unavailable. Truncate long names with an ellipsis and show the full text in the course details.
 
-Open details next to the strip. Prefer the space above it so the next row stays in view. Clicking the same strip again, clicking outside or pressing Escape closes the popover. Clicking another strip switches directly to that course. Keep the strip and its open details in place as receipts arrive or the stream reconnects. Browsers without anchored popovers expand details inline.
+Open details next to the strip. Prefer the space above it so the next row stays in view. If that covers **停止运行**, try below. Clicking the same strip again, clicking outside or pressing Escape closes the popover. Clicking another strip switches directly to that course. Keep the strip and its open details in place as results arrive or the stream reconnects. Browsers without anchored popovers expand details inline.
 
-**The 3px border shows the current state.** Keep the interior white. Pair the colors with a legend, an accessible button name and a result in the course details.
+In the popover, keep the full title and teacher together. Give the remaining seats or current result a line of its own. List earlier attempts below it, newest first. Group consecutive identical results by attempt number. Keep the account, table and course ID below a thin rule.
+
+**The 3px border shows the current state.** Mix 7% of the border color into white for the strip background. Keep previews, queued courses and stopped courses white. Pair the colors with a legend, an accessible button name and a result in the course details.
 
 | Border | `data-tone` | Meaning |
 | --- | --- | --- |
@@ -64,12 +66,12 @@ Open details next to the strip. Prefer the space above it so the next row stays 
 | Red | `failed` | Unsuccessful or unable to submit |
 | Purple | `unknown` | Outcome uncertain. Check the university system before trying again |
 
-**The 6px dots below the strip record completed attempts.** Keep the latest 24, with `+N` for older attempts. A full course in **持续抢课** gets a red dot for the reply and an amber border while it waits. Hiding **尝试点** leaves the count and history available in the course details.
+**The 6px dots below the strip record completed attempts.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. A full course in **持续抢课** gets a red dot and an amber strip while it waits. Turning off **显示尝试次数** leaves the count and history available in the course details.
 
 Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 
 ## Review in the demo
 
 1. Start a [fresh demo](README.md#start-locally) at phone width. Add 陆川’s course and **电力系统分析**. Check that **查看待选** reaches both tables and that the long title leaves room for 陆川 on the board.
-2. Run in standard mode. The first attempt for 陆川’s course returns HTTP 503. After the retry, expect an amber dot, a green dot and a green border.
+2. Run in standard mode. The first attempt for 陆川’s course returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.

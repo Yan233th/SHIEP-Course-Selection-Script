@@ -68,13 +68,13 @@ def selection_receipt(text):
     if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
         raise EamsError("rejected", "教务系统拒绝选课，请检查选课条件")
     if re.search(r"(?:未|不)(?:能)?(?:选课|操作)?成功|成功[：:]?0门", text):
-        raise EamsError("unknown", "回执未确认选课成功，请到教务系统核对")
+        raise EamsError("unknown", "无法确认是否选中，请到教务系统核对")
     if any(word in text for word in ("选课成功", "操作成功")) or text.lower() in (
         "成功",
         "success",
     ):
         return "selected", "选课成功"
-    raise EamsError("unknown", "无法判断回执，请到教务系统核对")
+    raise EamsError("unknown", "无法确认选课结果，请到教务系统核对")
 
 
 class Registrar:
@@ -135,7 +135,7 @@ class Registrar:
             raise EamsError("network", "无法连接教务系统，请检查网络或校园 VPN") from exc
         except (TimeoutError, aiohttp.ClientError, OSError) as exc:
             if submitting:
-                raise EamsError("unknown", "未收到完整回执，请到教务系统核对") from exc
+                raise EamsError("unknown", "未收到完整的选课结果，请到教务系统核对") from exc
             raise EamsError("network", "请求超时或连接中断，请检查网络或校园 VPN") from exc
 
     async def enter(self):
