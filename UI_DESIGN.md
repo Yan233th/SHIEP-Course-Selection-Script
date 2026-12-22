@@ -14,7 +14,7 @@ Use the page names as navigation. The active link supplies the browser title. Re
 
 Keep the page white. Separate groups with space and thin rules. Reserve shadows for popovers and dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
 
-Expanding a catalog entry keeps its title, teacher, seat count and **加入** button in place. Wrap each ID with its label. In **检查余量**, lead with the title and teacher and align counts on the right.
+Expanding a catalog entry keeps its title, teacher, seat count and **加入** button in place. Wrap each ID with its label. Show **检查余量** results just below the run controls so they stay in view even with a long plan. Lead with the title and teacher and align counts on the right.
 
 At 840px and narrower, move the shortlist below the catalog and provide **查看待选** to jump to it. On the board, move table headings above their courses. Wrap the list and keep each course on one line.
 

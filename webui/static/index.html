@@ -91,12 +91,13 @@
       <p id="missing" class="notice" hidden>
         <span id="missing-users"></span> 尚未配置 Cookie。<a href="#settings">去填写</a>
       </p>
-      <div id="preview"></div>
-      <p class="empty" id="idle">还没有待选课程。<a href="#courses">去选课程</a></p>
+      <p id="check-status" class="notice" role="status"></p>
       <details id="availability" hidden>
-        <summary id="check-summary"></summary>
+        <summary id="check-summary" aria-live="polite"></summary>
         <div id="check-results"></div>
       </details>
+      <div id="preview"></div>
+      <p class="empty" id="idle">还没有待选课程。<a href="#courses">去选课程</a></p>
     </section>
     <section id="live" aria-labelledby="run-state" hidden>
       <div class="run-bar">

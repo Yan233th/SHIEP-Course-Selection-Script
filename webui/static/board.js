@@ -223,6 +223,7 @@ function sync() {
 }
 
 function updateSelection() {
+  notice('check-status');
   $('availability').hidden = true;
   for (const box of $('preview').querySelectorAll('input')) {
     box.checked = selected.has(box.value);
@@ -366,13 +367,14 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     updateLegend();
   };
   $('run-output').ontoggle = () => { if ($('run-output').open) showLog(); };
-  $('check-all').onclick = () => task('run-message', '正在检查待选课程…', async () => {
+  $('check-all').onclick = () => task('check-status', '正在查询余量…', async () => {
+    $('availability').hidden = true;
     const courses = chosen();
     await checkCounts(courses, {label: state.config.inquiry ? null : courses[0].label});
     plans.forEach(paint);
     showCheck();
     refreshCounts();
-    notice('run-message');
+    notice('check-status');
   });
   $('start').onclick = () => {
     const courses = chosen();

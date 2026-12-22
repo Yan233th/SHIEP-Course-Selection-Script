@@ -231,7 +231,8 @@ dialog .buttons { margin-top: 24px; }
 }
 .attempts i { justify-self: end; width: 6px; height: 6px; }
 #tasks.no-dots .attempts { display: none; }
-#run-page details { margin-top: 22px; }
+#availability { margin-bottom: 18px; }
+#run-output { margin-top: 22px; }
 #log { max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.8 ui-monospace, monospace; }
 .check-row {
   display: grid;
