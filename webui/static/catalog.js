@@ -107,16 +107,19 @@ function drawResults(reset = true) {
   $('results').replaceChildren(...slice.map(course => {
     const {id, name, no, teacher, type, credits, profileId} = course;
     const seats = capacity(course);
-    const row = el('li', 'row'), info = el('div', 'info'), details = el('details');
-    details.append(el('summary', 'course-name', name || id),
-      el('p', 'meta', meta('课程 ID ' + id, '课程序号 ' + (no || '—'), '课表 ' + profileId)),
-      el('p', 'meta', meta('类别 ' + (type || '—'), '已选 / 容量 ' + seats.ratio)));
+    const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
     const profileName = !profile.value ? tableName(tableFor(profileId) ?? {profileId}) : '';
-    info.append(details, el('p', 'meta', meta(teacher, credits != null ? credits + ' 学分' : '', profileName)));
+    summary.append(el('span', 'course-name', name || '课程 ID ' + id),
+      el('span', 'meta', meta(teacher, credits != null ? credits + ' 学分' : '', profileName)));
+    const identifiers = el('p', 'meta identifiers');
+    if (name) identifiers.append(el('span', '', '课程 ID ' + id));
+    if (no) identifiers.append(el('span', '', '课程序号 ' + no));
+    identifiers.append(el('span', '', '课表 ID ' + profileId));
+    info.append(summary, el('p', 'meta', meta(type, seats.count)), identifiers);
     const action = el('button', 'action');
     action.dataset.id = id;
     action.dataset.profile = profileId;
-    action.dataset.description = meta(name, teacher, id);
+    action.dataset.description = meta(name, teacher, '课程 ID ' + id);
     row.append(info, el('span', seats.left ? 'seats' : 'seats full', seats.text), action);
     return row;
   }));
@@ -190,14 +193,16 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       group.append(el('h3', '', tableName(table)), list);
       courses.filter(c => c.profileId === table.profileId).forEach((course, i) => {
         const title = course.name || 'ID ' + course.id;
+        const id = course.name ? 'ID ' + course.id : '';
+        const description = meta(title, course.teacher, id);
         const row = el('li'), head = el('div', 'item-head'), actions = el('div', 'buttons');
-        const up = button('↑', '上移' + title, () => move(table, i, -1));
-        const down = button('↓', '下移' + title, () => move(table, i, 1));
+        const up = button('↑', '上移' + description, () => move(table, i, -1));
+        const down = button('↓', '下移' + description, () => move(table, i, 1));
         up.disabled = i === 0;
         down.disabled = i === ids(table).length - 1;
-        actions.append(up, down, button('×', '移除' + title, () => move(table, i, null)));
+        actions.append(up, down, button('×', '移除' + description, () => move(table, i, null)));
         head.append(el('strong', '', title), actions);
-        row.append(head, el('p', 'meta', meta(course.teacher, course.name ? course.id : '', capacity(course).text)));
+        row.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
         list.append(row);
         if (course.credits != null && Number.isFinite(+course.credits)) credits += Number(course.credits);
         else unknown++;

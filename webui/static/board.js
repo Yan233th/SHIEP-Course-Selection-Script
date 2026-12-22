@@ -59,9 +59,8 @@ function runResult(item) {
 }
 
 function seatResult(item) {
-  const {left, enrolled, limit, ratio} = capacity(item);
+  const {left, count} = capacity(item);
   const seats = left === null ? '余量未知' : left ? '剩余 ' + left + ' 个名额' : '名额已满';
-  const count = enrolled == null && limit == null ? '' : '已选 ' + ratio + ' 人';
   return detailLine(seats, count, 'detail-result current');
 }
 
@@ -249,8 +248,8 @@ function updateSelection() {
 
 function updateMode() {
   $('mode-help').textContent = $('endless').checked
-    ? '等待课表开放，满员后继续重试，直到选中或停止。'
-    : '按课表交错提交，满员后不再重试。';
+    ? '选课还没开放时自动等待，名额已满时继续尝试。'
+    : '各课表轮流提交，名额已满时不再重试。';
 }
 
 function showPreview(scope) {
@@ -344,8 +343,11 @@ function showCheck() {
     if (seats.left > 0) available++;
     if (seats.left === 0) full++;
     const row = el('div', 'check-row');
-    row.append(el('span', '', meta(item.label, item.table, item.name, item.teacher, item.id)),
-      el('span', 'note', seats.ratio), el('span', '', seats.text));
+    const course = el('div', 'check-course');
+    course.append(el('strong', '', item.name || '课程 ID ' + item.id));
+    if (item.teacher) course.append(el('span', '', item.teacher));
+    row.append(course, el('span', 'note', meta(item.label, item.table, item.name && 'ID ' + item.id)),
+      el('span', 'note', seats.count), el('span', '', seats.text));
     return row;
   }));
   $('check-summary').textContent = meta('有余量 ' + available, '已满 ' + full, '未知 ' + (courses.length - full - available));
