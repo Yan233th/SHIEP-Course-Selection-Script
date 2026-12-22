@@ -13,7 +13,8 @@
 * { box-sizing: border-box; }
 body { max-width: 1420px; margin: auto; padding: 0 clamp(14px, 4.5vw, 64px) 48px; }
 h2, h3, p, ul { margin: 0; padding: 0; }
-h2 { font: 600 18px/1.4 Georgia, "Noto Serif", serif; letter-spacing: -.01em; }
+h2, nav a { font-family: Georgia, "Noto Serif", serif; }
+h2 { font-size: 18px; font-weight: 600; line-height: 1.4; letter-spacing: -.01em; }
 h3 { font-size: 14px; }
 h2, h3, .meta, .notice, .hint, strong, .note { overflow-wrap: anywhere; }
 ul { list-style: none; }
@@ -64,21 +65,26 @@ summary::marker { color: var(--muted); font-size: 11px; }
   align-items: center;
   gap: 10px 16px;
 }
-.masthead { justify-content: space-between; min-height: 60px; gap: 4px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
-nav { align-self: stretch; gap: clamp(16px, 3vw, 32px); }
+.masthead { justify-content: space-between; padding-top: 8px; gap: 4px 12px; flex-wrap: wrap; }
+nav { min-height: 48px; align-self: stretch; gap: clamp(16px, 3vw, 34px); }
 nav a {
   position: relative;
   display: flex;
   align-items: center;
   height: 100%;
-  font-size: clamp(13px, 4vw, 15px);
+  font-size: clamp(14px, 4.1vw, 20px);
   font-weight: 500;
+  letter-spacing: -.02em;
   color: var(--muted);
   text-decoration: none;
-  border-bottom: 2px solid transparent;
-  padding-top: 2px;
 }
-nav a[aria-current=page] { color: var(--blue); border-bottom-color: currentColor; }
+nav a[aria-current=page] {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: .42em;
+  text-decoration-thickness: .09em;
+  text-decoration-skip-ink: none;
+}
 nav a:hover { color: var(--blue); }
 #run-link[data-running]::after {
   content: "";
@@ -282,8 +288,7 @@ dialog form > .buttons { margin-top: 24px; }
   .item-head .link { width: 32px; min-height: 32px; }
 }
 @media (max-width: 600px) {
-  .masthead { min-height: 52px; gap: 0 8px; }
-  nav { min-height: 48px; }
+  .masthead { min-height: 52px; padding-top: 0; gap: 0 8px; }
   #environment { font-size: 12px; padding-block: 6px; }
   .scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 12px 0; }
   .scope > label { gap: 4px; }
