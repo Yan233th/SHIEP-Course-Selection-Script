@@ -195,6 +195,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(courses[2]["receipts"], ["unavailable", "selected"])
         self.assertEqual(courses[0]["teacher"], "沈清")
+        self.assertEqual(courses[0]["no"], "GE101.01")
+        self.assertEqual(courses[0]["type"], "人文艺术")
+        self.assertNotIn("enrolled", courses[0])
         self.assertEqual((await self.post("check"))["g1"]["enrolled"], 36)
         await self.post("runs", status=409, labels=labels)
         await self.post("runs", status=201, labels=["陈同学"], previous=run["id"])
@@ -240,7 +243,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             edits=[{"label": "陈同学", "profileId": "general", "course_ids": ["g2"]}],
         )
         view = await (await self.client.get("/api/config")).json()
-        self.assertEqual(view["accounts"][1]["tables"][0]["details"]["g2"]["teacher"], "周遥")
+        course = view["accounts"][1]["tables"][0]["details"]["g2"]
+        self.assertEqual(course["teacher"], "周遥")
+        self.assertEqual(course["no"], "GE101.02")
+        self.assertEqual(course["type"], "人文艺术")
         self.assertNotIn("demo-student", json.dumps(view))
         await self.post("runs", status=201, labels=["陈同学"])
         async with self.client.get("/api/events") as events:

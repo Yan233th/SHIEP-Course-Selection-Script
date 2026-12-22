@@ -150,7 +150,7 @@ class Interface:
                     result = await catalog(config, user, profiles)
                     for pid, rows in result["tables"].items():
                         self.titles[label, pid] = {
-                            row["id"]: {key: row[key] for key in ("name", "teacher", "credits")}
+                            row["id"]: {key: row[key] for key in ("name", "teacher", "credits", "no", "type")}
                             for row in rows
                         }
                     return web.json_response(result)
