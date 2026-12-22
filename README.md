@@ -10,9 +10,9 @@ Install Python 3.12+ and `uv`, then run the demo from the project root. The firs
 uv run --frozen main.py --web --demo
 ```
 
-Open [127.0.0.1:8765](http://127.0.0.1:8765/). **本地模拟教务** means the app is using two sample accounts, temporary settings and a local HTTP registrar. Restarting resets the demo. Do not enter real credentials in the demo.
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). **Local demo** means the app is using two sample accounts, temporary settings and a local HTTP registrar. Restarting resets the demo. Do not enter real credentials in the demo.
 
-To try a run, select courses from both tables. The long course taught by 陆川 returns a 503 on its first attempt. 音乐聆听与作品赏析 is full. Start a normal run or enable **持续抢课** and use **停止运行** to stop waiting for seats.
+The demo keeps course titles and instructor names in Chinese. To try a run, search for `id=g3`, add the course, then do the same for `id=g4` and `id=m1`. This plan spans both tables. The first attempt for `g3` returns HTTP 503 and `g4` is full. Choose **Review** and **Start run**. If you enable **Keep trying**, use **Stop run** to stop waiting for seats.
 
 ### Connect to the university
 
@@ -20,19 +20,19 @@ To try a run, select courses from both tables. The long course taught by 陆川 
 uv run --frozen main.py --web --port 8766
 ```
 
-Open [127.0.0.1:8766](http://127.0.0.1:8766/) and check for **学校教务**. You can omit `--port` to use 8765 when it is free. The machine running Python needs access to the campus network or VPN. Opening the page reads local configuration. Confirming a run sends actual course selections.
+Open [127.0.0.1:8766](http://127.0.0.1:8766/) and check for **University registrar**. You can omit `--port` to use 8765 when it is free. The machine running Python needs access to the campus network or VPN. Opening the page reads local configuration. Confirming a run sends actual course selections.
 
 The server binds to `127.0.0.1`. For an SSH session, forward the port from your own computer, for example with `ssh -N -L 8766:127.0.0.1:8766 user@server`. The UI has no separate login. Use a trusted machine where other local users cannot access the port. Anyone who can reach the service can use the configured accounts. Keep it off public networks.
 
 ## Web workflow
 
-1. **账号与设置** — Add a selection account and its tables. Each table needs a `profileId` and can have a display name. Enter cookie values, then use **验证** or **验证全部**. A separate inquiry account is optional.
-2. **课程目录** — Choose the account and one or all tables. Click **查询课程**. Expand a course name for its ID, number, category and enrollment. Search by name, teacher, number, ID or category, or use a field such as `teacher=沈清`, `credits=2` or `type=人文艺术`. **导出 CSV** exports all filtered rows across pages.
-3. **待选课程** — Add from the catalog or paste known IDs with **按 ID 添加**. Use the arrows to order courses within a table. Changes stay in the tab until you save. **保存待选** writes all changed tables across accounts. **准备选课** preselects the current account and includes all its nonempty tables.
-4. **选课运行** — Review the checked accounts and use **检查余量** for a fresh count. An unknown count is distinct from a full course. **开始选课** opens a final confirmation. If there are pending edits, **保存并提交** saves all of them and runs only the checked accounts.
-5. The board groups courses by account and table. Borders show status. Dots record attempts. Click a course for details or expand **运行记录**. Reloading or closing the tab leaves the job running. Reopen the UI to see the latest run or stop it. Stopping waits for outstanding submissions and leaves confirmed courses in place.
+1. **Settings** — Add a selection account and its tables. Each table needs a `profileId` and can have a display name. Enter cookie values, then use **Verify** or **Verify all**. A separate inquiry account is optional.
+2. **Catalog** — Choose an account and one or all tables. Click **Load courses**. Expand a course for its ID, number, category and enrollment. Search by title, instructor, number, ID or category, or use a field such as `no=GE101`, `credits=2` or `id=g1`. **Open seats** shows only courses with known vacancies. **Export CSV** exports all filtered rows across pages.
+3. **Course plan** — Add from the catalog or paste known IDs with **Add by ID**. Use the arrows to order courses within a table. Changes stay in the tab until you save. **Save plan** writes all changed tables across accounts. **Review** preselects the current account and includes all its nonempty tables.
+4. **Enrollment** — Review the checked accounts and use **Check seats** for a fresh count. An unknown count is distinct from a full course. **Start run** opens a final confirmation. If there are pending edits, **Save and submit** saves all of them and runs only the checked accounts.
+5. The board groups courses by account and table. Borders show status. Dots record attempts. Click a course for details or expand **Run log**. Reloading or closing the tab leaves the job running. Reopen the UI to see the latest run or stop it. Stopping waits for outstanding submissions and leaves confirmed courses in place.
 
-A service restart clears run history and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles. Resolve any **待确认** result in the university system before trying that course again.
+A service restart clears run history and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles. Resolve any **Unconfirmed** result in the university system before trying that course again.
 
 See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
 
@@ -42,7 +42,7 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 
 - **Cookies** — Sign in through the university portal. In browser developer tools, find the site cookies in Application or Storage. Copy the values of `JSESSIONID` and `SERVERNAME`. Update them after login expiry. Saved values are kept in plaintext on the server and omitted from the web API. Blank credential fields preserve existing values.
 - **Tables and courses** — Look for `profileId` or `electionProfile.id` in the course table URL or its requests in the Network panel. `course_ids` contains lesson IDs in priority order. A course number and a lesson ID are different fields.
-- **Inquiry** — `INQUIRY_USER_DATA` supports one profile ID or a list. The CLI uses this account for inquiry and counts, falling back to the first selection account. On the web, choose **独立查询账号** to query its catalog. When a profile differs, select the destination table explicitly.
+- **Inquiry** — `INQUIRY_USER_DATA` supports one profile ID or a list. The CLI uses this account for inquiry and counts, falling back to the first selection account. On the web, choose **Use inquiry account** to query its catalog. When a profile differs, select the destination table explicitly.
 - **Counts** — Copy `projectId` and `semesterId` for the current term from the enrollment request in the Network panel. Missing or unavailable counts still allow course lookup.
 - **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Demo settings are temporary and the local registrar always connects directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 

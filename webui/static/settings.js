@@ -1,4 +1,4 @@
-import {$, api, button, el, meta, notice, running, splitIds, state} from './common.js';
+import {$, api, button, countLabel, el, meta, notice, running, splitIds, state} from './common.js';
 
 const form = $('editor'), dialog = $('account-dialog'), network = $('network');
 const checks = new Map();
@@ -16,24 +16,24 @@ function fillNetwork() {
   network.elements.semesterId.value = config.semesterId;
   network.elements.useProxy.checked = config.useProxy;
   network.elements.proxy.value = '';
-  network.elements.proxy.placeholder = config.hasProxy ? '已配置，留空保留原地址' : 'socks5://127.0.0.1:1080';
+  network.elements.proxy.placeholder = config.hasProxy ? 'Leave blank to keep' : 'socks5://127.0.0.1:1080';
   $('proxy-hint').textContent = config.demo
-    ? '演示模式只暂存设置，模拟教务始终直连。'
-    : '填写运行脚本的机器能访问的 SOCKS5 或 HTTP 代理地址。';
+    ? 'Demo requests always stay local. Proxy settings reset on restart.'
+    : 'Enter a SOCKS5 or HTTP proxy address the server can reach.';
   showProxy();
 }
 
 function appendTable(table) {
   const row = el('div');
   const pid = el('input'), name = el('input');
-  pid.placeholder = '课表 ID';
-  pid.setAttribute('aria-label', '课表 ID');
+  pid.placeholder = 'ID *';
+  pid.setAttribute('aria-label', 'Table ID');
   pid.required = true;
   pid.value = table?.profileId ?? '';
-  name.placeholder = '名称（可选）';
-  name.setAttribute('aria-label', '课表名称');
+  name.placeholder = 'Name';
+  name.setAttribute('aria-label', 'Table name (optional)');
   name.value = table?.name ?? '';
-  row.append(pid, name, button('移除', '移除这张课表', () => row.remove()));
+  row.append(pid, name, button('Remove', 'Remove this table', () => row.remove()));
   $('tables').append(row);
   return pid;
 }
@@ -43,8 +43,8 @@ function openEditor(account, isInquiry) {
   inquiry = isInquiry;
   form.reset();
   notice('edit-status');
-  $('editor-title').textContent = (editing ? '编辑' : '添加') + (inquiry ? '查询账号' : '选课账号');
-  form.elements.label.value = account?.label ?? (inquiry ? '查询账号' : '');
+  $('editor-title').textContent = (editing ? 'Edit ' : 'Add ') + (inquiry ? 'inquiry account' : 'account');
+  form.elements.label.value = account?.label ?? (inquiry ? 'Inquiry account' : '');
   $('delete-account').hidden = !editing;
   $('editor-tables').hidden = inquiry;
   $('inquiry-profiles').hidden = !inquiry;
@@ -55,11 +55,11 @@ function openEditor(account, isInquiry) {
     if (!$('tables').childElementCount) appendTable();
   }
   for (const key of ['JSESSIONID', 'SERVERNAME']) {
-    form.elements[key].placeholder = account?.configured ? '已配置，留空保留' : 'Cookie 值';
+    form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : 'Cookie value';
   }
   $('cookie-hint').textContent = state.config.demo
-    ? '演示环境只接受模拟账号，请勿填写真实 Cookie。'
-    : '仅填写对应的 Cookie 值。凭据写入服务器上的 config.toml，不回显。';
+    ? 'Use demo accounts only. Never enter real cookies here.'
+    : 'Enter only the cookie values. The server saves them in config.toml and keeps them hidden here.';
   dialog.showModal();
 }
 
@@ -79,25 +79,26 @@ export function initSettings({task, save, savePlan}) {
     const row = el('div', 'account-row');
     const info = el('div'), actions = el('div', 'buttons');
     info.append(el('strong', '', user.label), el('p', 'meta',
-      descriptions.length ? '课表　' + descriptions.join('　/　') : '未设置课表'));
+      descriptions.length ? meta(...descriptions) : 'No tables'));
     const result = checks.get(label);
-    const status = el('span', 'note', result?.message ?? (user.configured ? '尚未验证' : '缺少 Cookie'));
+    const status = el('span', 'note', result?.message ?? (user.configured ? 'Not verified' : 'Missing cookies'));
     if (result) status.dataset.level = result.status === 'valid' ? 'success' : 'error';
     actions.append(
-      button('验证', '验证' + user.label, () => validate({label})),
-      button('编辑', '编辑' + user.label, () => editAccount(user.label, isInquiry)),
+      button('Verify', 'Verify ' + user.label, () => validate({label})),
+      button('Edit', 'Edit ' + user.label, () => editAccount(user.label, isInquiry)),
     );
     row.append(info, status, actions);
     return row;
   }
 
   function validate(payload) {
-    task('validation', '正在验证登录状态…', async () => {
+    task('validation', 'Verifying sessions…', async () => {
       const results = await api('validate', payload);
       for (const result of results) checks.set(result.label, result);
       renderAccounts();
       const valid = results.filter(r => r.status === 'valid').length;
-      notice('validation', meta('验证完成', valid + ' / ' + results.length + ' 通过'));
+      const total = countLabel(results.length, 'account');
+      notice('validation', (valid === results.length ? total : valid + ' of ' + total) + ' verified');
     });
   }
 
@@ -108,30 +109,30 @@ export function initSettings({task, save, savePlan}) {
     }
     $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
     $('save-pending').hidden = !state.edits.size || running();
-    $('config-hint').textContent = running() ? '选课运行结束后即可修改设置。'
-      : state.edits.size ? '修改账号前，请先保存待选课程。'
-      : state.config.demo ? '本地演示用临时配置，服务重启后还原。请勿填写真实凭据。'
-      : '设置和待选课程保存到服务器上的 config.toml，命令行会读取同一份配置。';
+    $('config-hint').textContent = running() ? 'You can edit settings when the run ends.'
+      : state.edits.size ? 'Save your plan before editing accounts.'
+      : state.config.demo ? 'Demo settings reset on restart. Never enter real credentials here.'
+      : 'The web UI and CLI share the same plan and settings in config.toml on the server.';
   }
 
   function writeAccount(data) {
-    task('edit-status', '正在保存…', async () => {
+    task('edit-status', 'Saving…', async () => {
       await save(data);
       dialog.close();
-      notice('validation', data.action.startsWith('remove') ? '已删除账号' : '已保存账号');
+      notice('validation', data.action.startsWith('remove') ? 'Account deleted' : 'Account saved');
     });
   }
 
   function savePending() {
-    return task('validation', '正在保存…', async () => {
+    return task('validation', 'Saving…', async () => {
       await savePlan();
-      notice('validation', '已保存待选课程');
+      notice('validation', 'Plan saved');
     });
   }
 
   async function editAccount(label, isInquiry) {
     if (state.edits.size) {
-      if (!confirm('修改账号前需要保存所有账号的待选修改。保存并继续？')) return;
+      if (!confirm('Save plan changes for all accounts before editing this account?')) return;
       await savePending();
       if (state.edits.size) return;
     }
@@ -148,7 +149,7 @@ export function initSettings({task, save, savePlan}) {
     if (event.target.matches('button')) dialog.closedBy = 'closerequest';
   };
   $('delete-account').onclick = () => {
-    if (confirm('删除“' + editing.label + '”的账号配置' + (inquiry ? '？' : '及全部待选课程？'))) {
+    if (confirm('Delete “' + editing.label + '”' + (inquiry ? '?' : ' and its course plan?'))) {
       writeAccount({action: inquiry ? 'remove-inquiry' : 'remove', label: editing.label});
     }
   };
@@ -166,7 +167,7 @@ export function initSettings({task, save, savePlan}) {
       t.course_ids.length && !data.tables.some(row => row.profileId === t.profileId));
     if (lost?.length) {
       const count = lost.reduce((sum, t) => sum + t.course_ids.length, 0);
-      if (!confirm('移除或更改课表 ID 会同时移除 ' + count + ' 门待选课程。继续保存？')) return;
+      if (!confirm('This will remove ' + countLabel(count, 'course') + ' from the plan. Save changes?')) return;
       data.confirmRemoval = true;
     }
     writeAccount(data);
@@ -178,10 +179,10 @@ export function initSettings({task, save, savePlan}) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(network));
     data.useProxy = network.elements.useProxy.checked;
-    task('settings-status', '正在保存…', async () => {
+    task('settings-status', 'Saving…', async () => {
       await save({action: 'network', ...data});
-      notice('settings-status', state.config.demo ? '已暂存设置'
-        : data.useProxy ? '已保存，后续教务请求将使用代理' : '已保存，后续教务请求将直连');
+      notice('settings-status', state.config.demo ? 'Demo settings saved'
+        : data.useProxy ? 'Saved. Requests will use the proxy.' : 'Saved. Requests will connect directly.');
     });
   };
 

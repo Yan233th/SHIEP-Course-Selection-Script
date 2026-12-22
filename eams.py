@@ -41,16 +41,16 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
             r'请(先|重新)?登[录陆]|登录已失效|<input\b[^>]*type\s*=\s*["\']?password\b', text, re.I
         )
     ):
-        raise EamsError("expired", "登录失效或无权访问，请检查 Cookie")
+        raise EamsError("expired", "Session expired or access denied. Check your cookies")
     if status == 429 or "过快" in text or "请求过于频繁" in text:
-        raise EamsError("limited", "请求过快，暂停该账号", delay)
+        raise EamsError("limited", "Rate limit reached. Pausing this account", delay)
     if status == 503:
-        raise EamsError("unavailable", "教务系统暂不可用（503）", delay)
+        raise EamsError("unavailable", "Registrar unavailable (HTTP 503)", delay)
     if status != 200:
         code = "unknown" if submitting and (status >= 500 or status < 300 or status == 408) else "rejected"
-        raise EamsError(code, f"教务系统返回 HTTP {status}")
+        raise EamsError(code, f"Registrar returned HTTP {status}")
     if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
-        raise EamsError("closed", "当前选课不开放")
+        raise EamsError("closed", "Enrollment is closed")
 
 
 def selection_receipt(text):
@@ -58,23 +58,23 @@ def selection_receipt(text):
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
     text = re.sub(r"<[^>]+>|\s+", "", text)
     if "已经选过" in text or "已选过该" in text:
-        return "already", "已经选过"
+        return "already", "Already enrolled"
     if "冲突" in text:
-        raise EamsError("conflict", "选课冲突")
+        raise EamsError("conflict", "Course conflict")
     if "学分" in text and any(word in text for word in ("限制", "超过", "上限", "已达")):
-        raise EamsError("rejected", "超出学分限制")
+        raise EamsError("rejected", "Credit limit exceeded")
     if any(word in text for word in ("已满", "人数已达", "人数已经达到", "人数上限", "容量上限")):
-        raise EamsError("full", "名额已满")
+        raise EamsError("full", "Course full")
     if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
-        raise EamsError("rejected", "教务系统拒绝选课，请检查选课条件")
+        raise EamsError("rejected", "Enrollment declined. Check the course requirements")
     if re.search(r"(?:未|不)(?:能)?(?:选课|操作)?成功|成功[：:]?0门", text):
-        raise EamsError("unknown", "无法确认是否选中，请到教务系统核对")
+        raise EamsError("unknown", "Enrollment unconfirmed. Check the portal before retrying")
     if any(word in text for word in ("选课成功", "操作成功")) or text.lower() in (
         "成功",
         "success",
     ):
-        return "selected", "选课成功"
-    raise EamsError("unknown", "无法确认选课结果，请到教务系统核对")
+        return "selected", "Enrolled"
+    raise EamsError("unknown", "Result unclear. Check the portal before retrying")
 
 
 class Registrar:
@@ -87,14 +87,14 @@ class Registrar:
     async def __aenter__(self):
         cookies = self.user.get("cookies")
         if not cookies or not cookies.get("JSESSIONID") or not cookies.get("SERVERNAME"):
-            raise EamsError("missing", "请填写 JSESSIONID 和 SERVERNAME")
+            raise EamsError("missing", "Enter JSESSIONID and SERVERNAME")
         connector = None
         # The loopback registrar must remain local even when previewing proxy settings.
         if self.origin == DEFAULT_ORIGIN and self.config.get("USE_PROXY"):
             try:
                 connector = ProxyConnector.from_url(self.config["proxies"]["all"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise EamsError("proxy", "代理地址无效，请检查代理设置") from exc
+                raise EamsError("proxy", "Invalid proxy address. Check the proxy settings") from exc
         try:
             self.session = aiohttp.ClientSession(
                 connector=connector, headers=request_headers(self.origin), cookies=cookies
@@ -102,7 +102,7 @@ class Registrar:
         except (TypeError, ValueError, CookieError) as exc:
             if connector:
                 await connector.close()
-            raise EamsError("missing", "Cookie 格式不正确") from exc
+            raise EamsError("missing", "Invalid cookie format") from exc
         return self
 
     async def __aexit__(self, *args):
@@ -128,25 +128,25 @@ class Registrar:
                 )
                 return text
         except aiohttp.ClientSSLError as exc:
-            raise EamsError("tls", "TLS 连接失败，请检查证书和网络") from exc
+            raise EamsError("tls", "TLS connection failed. Check the certificate and network") from exc
         except (ProxyConnectionError, ProxyError, ProxyTimeoutError) as exc:
-            raise EamsError("proxy", "代理连接失败，请检查代理设置") from exc
+            raise EamsError("proxy", "Proxy connection failed. Check the proxy settings") from exc
         except aiohttp.ClientConnectorError as exc:
-            raise EamsError("network", "无法连接教务系统，请检查网络或校园 VPN") from exc
+            raise EamsError("network", "Cannot reach the registrar. Check your network or VPN") from exc
         except (TimeoutError, aiohttp.ClientError, OSError) as exc:
             if submitting:
-                raise EamsError("unknown", "未收到完整的选课结果，请到教务系统核对") from exc
-            raise EamsError("network", "请求超时或连接中断，请检查网络或校园 VPN") from exc
+                raise EamsError("unknown", "Incomplete response. Check the portal before retrying") from exc
+            raise EamsError("network", "Connection failed or timed out. Check network or VPN") from exc
 
     async def enter(self):
         text = await self.request(".action")
         if not text.strip():
-            raise EamsError("invalid", "选课入口返回空白页面，无法验证登录状态")
+            raise EamsError("invalid", "Empty enrollment page. Could not verify the session")
 
     async def activate(self, profile):
         text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
         if not text.strip():
-            raise EamsError("rejected", "课表未能加载，未提交选课")
+            raise EamsError("rejected", "Could not load the table. No courses submitted")
 
     async def select(self, profile, course_id):
         text = await self.request(
@@ -164,17 +164,17 @@ class Registrar:
                 raise ValueError
             return rows
         except (ValueError, RecursionError) as exc:
-            raise EamsError("invalid", "无法解析课程目录") from exc
+            raise EamsError("invalid", "Could not read the course catalog") from exc
 
     async def enrollments(self):
         params = self.config.get("ENROLLMENT_DATA_API_PARAMS", {})
         if not all(params.get(key) for key in ("projectId", "semesterId")):
-            raise EamsError("missing", "请填写项目 ID 和学期 ID 后查询余量")
+            raise EamsError("missing", "Enter the project and semester IDs to check seats")
         text = await self.request("!queryStdCount.action", params=params, timeout=10)
         try:
             return parse_course_json(text, dict)
         except (ValueError, RecursionError) as exc:
-            raise EamsError("invalid", "无法解析选课人数，请检查学期设置") from exc
+            raise EamsError("invalid", "Invalid enrollment counts. Check the semester settings") from exc
 
 
 def inquiry_account(config):
@@ -190,7 +190,7 @@ async def validate_account(config, user):
             await client.enter()
     except EamsError as exc:
         return {"status": exc.code, "message": str(exc)}
-    return {"status": "valid", "message": "验证通过"}
+    return {"status": "valid", "message": "Verified"}
 
 
 async def catalog(config, user, profiles=None):
@@ -198,7 +198,7 @@ async def catalog(config, user, profiles=None):
     if profiles is None:
         profiles = profile_ids(user)
     if not profiles:
-        raise EamsError("missing", "请先添加选课表")
+        raise EamsError("missing", "Add a course table first")
     tables = {}
     warnings = []
     async with Registrar(config, user) as client:
@@ -212,13 +212,13 @@ async def catalog(config, user, profiles=None):
             except EamsError as exc:
                 if exc.code not in {"closed", "invalid", "rejected"}:
                     raise
-                warnings.append(f"课表 {profile} · {exc}")
+                warnings.append(f"Table {profile} · {exc}")
         if not tables:
             raise EamsError("invalid", " / ".join(warnings))
         try:
             enrollments = await client.enrollments()
         except EamsError as exc:
-            warnings.append(f"余量未知 · {exc}")
+            warnings.append(f"Seat counts unavailable · {exc}")
             enrollments = {}
     return {
         "tables": {pid: [course_info(row, enrollments) for row in rows] for pid, rows in tables.items()},

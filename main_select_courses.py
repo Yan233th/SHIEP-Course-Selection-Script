@@ -20,7 +20,7 @@ class Course:
     profile: str
     course_id: str
     status: str = "queued"
-    message: str = "排队中"
+    message: str = "Queued"
     attempts: int = 0
     receipts: list[str] = field(default_factory=list)
     ready_at: float = 0
@@ -99,9 +99,9 @@ class Selection:
         finally:
             for item in plan:
                 if item.status == "sending":
-                    self.update(item, "unknown", "请求中断，请到教务系统核对", "unknown")
+                    self.update(item, "unknown", "Request interrupted. Check the portal", "unknown")
                 elif item.status in PENDING:
-                    self.update(item, "stopped", "已停止")
+                    self.update(item, "stopped", "Stopped")
 
     async def process(self, client, queue):
         now = asyncio.get_running_loop().time
@@ -129,7 +129,7 @@ class Selection:
                     return
                 sending = True
                 item.attempts += 1
-                self.update(item, "sending", "正在提交")
+                self.update(item, "sending", "Submitting")
                 status, message = await client.select(item.profile, item.course_id)
             except EamsError as exc:
                 code = exc.code
@@ -140,7 +140,7 @@ class Selection:
                     next_request = now() + max(ACCOUNT_GAP, exc.retry_after)
                     if self.endless or item.failures < MAX_TRANSIENT_ATTEMPTS:
                         item.defer(queue, now() + delay)
-                        self.update(item, "retry", f"{exc}，稍后重试", receipt)
+                        self.update(item, "retry", f"{exc}. Retrying shortly", receipt)
                     else:
                         queue.remove(item)
                         self.update(item, code, str(exc), receipt)
@@ -152,7 +152,7 @@ class Selection:
                         self.update(item, code, str(exc), receipt)
                         raise
                     delay = max(exc.retry_after, 2 ** min(transient - 1, 5))
-                    self.update(item, "retry", f"{exc}，{delay:.0f} 秒后重试", receipt)
+                    self.update(item, "retry", f"{exc}. Retrying in {delay:.0f} s", receipt)
                     next_request = now() + delay
                     continue
                 transient = 0
@@ -174,7 +174,7 @@ class Selection:
                                 queue.remove(peer)
                 elif code == "full" and self.endless:
                     item.defer(queue, now() + min(30, 2 ** min(item.attempts, 5)))
-                    self.update(item, "retry", "名额已满，等待余量", receipt)
+                    self.update(item, "retry", "Course full. Waiting for a seat", receipt)
                 else:
                     queue.remove(item)
                     self.update(item, code, str(exc), receipt)

@@ -14,7 +14,7 @@ label = "User_Alice"
 
 [[USER_CONFIGS.tables]]
 profileId = "114514"
-name = "通识选修"  # Optional display name
+name = "General electives"  # Optional display name
 course_ids = [
   "COURSEID_A1",
   "COURSEID_A2",

@@ -21,6 +21,7 @@ export function notice(id, text = '', level = '') {
 }
 
 export const meta = (...parts) => parts.filter(v => v != null && v !== '').join(' · ');
+export const countLabel = (n, noun) => n + ' ' + noun + (Number(n) === 1 ? '' : 's');
 export const tableName = table => table.name || table.profileId;
 export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
 
@@ -48,11 +49,11 @@ export function coursesFor(account) {
 export function capacity(course) {
   const {enrolled, limit} = state.counts.get(course.id) ?? course;
   const left = enrolled == null || limit == null ? null : Math.max(0, limit - enrolled);
-  const count = enrolled == null ? (limit == null ? '' : '容量 ' + limit + ' 人')
-    : '已选 ' + enrolled + (limit == null ? '' : ' / ' + limit) + ' 人';
+  const count = enrolled == null ? (limit == null ? '' : 'Capacity ' + limit)
+    : enrolled + (limit == null ? '' : ' of ' + limit) + ' enrolled';
   return {
     left, enrolled, limit, count,
-    text: left === null ? '余量未知' : left ? '余 ' + left : '已满',
+    text: left === null ? 'Unknown' : left ? left + ' left' : 'Full',
   };
 }
 
@@ -64,7 +65,7 @@ export async function api(path, data) {
   const response = await fetch('/api/' + path, opts);
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(response.status === 500 ? '服务异常，请检查终端输出' : message || '请求失败');
+    throw new Error(response.status === 500 ? 'Server error. Check the terminal.' : message || 'Request failed');
   }
   return response.json();
 }

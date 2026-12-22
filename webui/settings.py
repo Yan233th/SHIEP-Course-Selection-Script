@@ -18,26 +18,26 @@ class StaleConfig(ConfigError):
     pass
 
 
-def require(condition, message="配置格式不正确"):
+def require(condition, message="Invalid configuration"):
     if not condition:
         raise ConfigError(message)
 
 
 def field(value, *, optional=False):
-    require(isinstance(value, str) and (optional or value.strip()), "请填写必填项")
-    require(not value or value.isprintable(), "请移除换行符或控制字符")
+    require(isinstance(value, str) and (optional or value.strip()), "Fill in all required fields")
+    require(not value or value.isprintable(), "Remove line breaks and control characters")
     return value.strip()
 
 
 def identifier(value):
-    require(type(value) in (str, int) and re.fullmatch(r"[a-zA-Z0-9_.-]+", str(value)), "ID 格式不正确")
+    require(type(value) in (str, int) and re.fullmatch(r"[a-zA-Z0-9_.-]+", str(value)), "Invalid ID")
     return str(value)
 
 
 def identifiers(values):
-    require(isinstance(values, list), "ID 需为列表")
+    require(isinstance(values, list), "Expected a list of IDs")
     result = [identifier(v) for v in values]
-    require(len(set(result)) == len(result), "同一列表内的 ID 不能重复")
+    require(len(set(result)) == len(result), "Duplicate ID in list")
     return result
 
 
@@ -47,7 +47,7 @@ def get_user(config, label):
     for user in config.get("USER_CONFIGS", []):
         if user["label"] == label:
             return user
-    raise ConfigError("找不到该账号")
+    raise ConfigError("Account not found")
 
 
 def account_view(user, *, inquiry=False):
@@ -55,10 +55,10 @@ def account_view(user, *, inquiry=False):
     cookies = user.get("cookies", {})
     require(
         isinstance(cookies, dict) and all(isinstance(v, str) for v in cookies.values()),
-        "Cookie 值需为字符串",
+        "Cookie values must be strings",
     )
-    label = user.get("label", "查询账号" if inquiry else "")
-    require(field(label) == label, "账号名称首尾不能有空格")
+    label = user.get("label", "Inquiry account" if inquiry else "")
+    require(field(label) == label, "Remove leading or trailing spaces from the account name")
     data = {
         "label": label,
         "configured": all(cookies.get(key) for key in ("JSESSIONID", "SERVERNAME")),
@@ -81,12 +81,12 @@ def account_view(user, *, inquiry=False):
 
 
 def public_config(config):
-    require(isinstance(config.get("USER_CONFIGS", []), list), "USER_CONFIGS 需为数组")
-    require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY 需为布尔值")
+    require(isinstance(config.get("USER_CONFIGS", []), list), "USER_CONFIGS must be an array")
+    require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")
     for key in ("proxies", "INQUIRY_USER_DATA", "ENROLLMENT_DATA_API_PARAMS"):
-        require(isinstance(config.get(key, {}), dict), f"{key} 需为表")
+        require(isinstance(config.get(key, {}), dict), f"{key} must be a table")
     accounts = [account_view(u) for u in config.get("USER_CONFIGS", [])]
-    require(len({a["label"] for a in accounts}) == len(accounts), "账号名称不能重复")
+    require(len({a["label"] for a in accounts}) == len(accounts), "Account names must be unique")
     inquiry = config.get("INQUIRY_USER_DATA")
     term = config.get("ENROLLMENT_DATA_API_PARAMS", {})
     return {
@@ -112,7 +112,7 @@ def update_account(config, data, *, inquiry):
         else:
             user = get_user(config, previous)
         tables = data.get("tables")
-        require(isinstance(tables, list) and tables, "请添加至少一张课表")
+        require(isinstance(tables, list) and tables, "Add at least one course table")
         existing = {str(t["profileId"]): t for t in user.get("tables", [])}
         updated = []
         for row in tables:
@@ -127,7 +127,7 @@ def update_account(config, data, *, inquiry):
             updated.append(table)
         require(
             data.get("confirmRemoval") is True or not any(t.get("course_ids") for t in existing.values()),
-            "移除课表会删除其中的待选课程，请先确认",
+            "Confirm removal of the table and its planned courses",
         )
         user["tables"] = updated
 
@@ -136,7 +136,7 @@ def update_account(config, data, *, inquiry):
     for key in ("JSESSIONID", "SERVERNAME"):
         value = field(data.get(key, ""), optional=True)
         if value:
-            require(value.isascii() and not re.search(r'[\s;,"]', value), f"请只填写 {key} 的值")
+            require(value.isascii() and not re.search(r'[\s;,"]', value), f"Enter only the value of {key}")
             cookies[key] = value
 
 
@@ -152,7 +152,7 @@ def update_network(config, data):
         config.setdefault("proxies", {})["all"] = proxy
     if enabled or proxy:
         address = config.get("proxies", {}).get("all", "")
-        require(isinstance(address, str) and address, "请填写 SOCKS5 或 HTTP 代理地址和端口")
+        require(isinstance(address, str) and address, "Enter a SOCKS5 or HTTP proxy address and port")
         try:
             url = urlsplit(address)
             require(
@@ -163,10 +163,10 @@ def update_network(config, data):
                 and not url.query
                 and not url.fragment
                 and url.path in ("", "/"),
-                "请填写有效的 SOCKS5 或 HTTP 代理地址和端口",
+                "Enter a valid SOCKS5 or HTTP proxy address and port",
             )
         except ValueError as exc:
-            raise ConfigError("代理地址或端口无效") from exc
+            raise ConfigError("Invalid proxy address or port") from exc
     config["USE_PROXY"] = enabled
 
 
@@ -184,16 +184,16 @@ def apply_edit(config, data):
             update_network(config, data)
         case "plan":
             edits = data.get("edits")
-            require(isinstance(edits, list) and edits, "没有待保存的修改")
+            require(isinstance(edits, list) and edits, "No changes to save")
             for edit in edits:
                 require(isinstance(edit, dict))
                 user = get_user(config, field(edit.get("label")))
                 pid = identifier(edit.get("profileId"))
                 table = next((t for t in user.get("tables", []) if str(t["profileId"]) == pid), None)
-                require(table is not None, "找不到选课表")
+                require(table is not None, "Course table not found")
                 table["course_ids"] = identifiers(edit.get("course_ids"))
         case _:
-            raise ConfigError("未知配置操作")
+            raise ConfigError("Unknown configuration action")
 
 
 class Settings:
@@ -205,24 +205,24 @@ class Settings:
         try:
             raw = self.path.read_bytes()
         except FileNotFoundError:
-            require(not self.path.is_symlink(), "config.toml 指向的文件不存在")
+            require(not self.path.is_symlink(), "The config.toml link points to a missing file")
             raw = b""
         except OSError as exc:
-            raise ConfigError("无法读取 config.toml，请检查文件权限") from exc
+            raise ConfigError("Cannot read config.toml. Check file permissions") from exc
         version = sha256(raw).hexdigest()
         if revision is not None and revision != version:
-            raise StaleConfig("配置已在其他位置更改，请刷新页面后重试")
+            raise StaleConfig("Settings changed elsewhere. Reload the page and try again")
         try:
             config = tomllib.loads(raw.decode())
             require(
                 self.demo or config.get("EAMS_ORIGIN", DEFAULT_ORIGIN) == DEFAULT_ORIGIN,
-                "正式模式只允许学校教务地址",
+                "Live mode requires the university registrar URL",
             )
             view = public_config(config)
         except ConfigError as exc:
-            raise ConfigError(f"请检查 config.toml。{exc}") from exc
+            raise ConfigError(f"Check config.toml. {exc}") from exc
         except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
-            raise ConfigError("config.toml 格式有误，请检查文件。原文件已保留。") from exc
+            raise ConfigError("Invalid config.toml. The original file is unchanged") from exc
         return config, {**view, "revision": version, "demo": self.demo}
 
     def save(self, data):
@@ -232,5 +232,5 @@ class Settings:
         try:
             write_config(self.path, config)
         except (OSError, ValueError, TypeError) as exc:
-            raise ConfigError("保存失败，请检查 config.toml 的写入权限") from exc
+            raise ConfigError("Save failed. Check write permissions for config.toml") from exc
         return self.read()[1]

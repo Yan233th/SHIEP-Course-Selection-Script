@@ -1,14 +1,14 @@
-import {$, api, capacity, checkCounts, coursesFor, el, meta, notice, running, state} from './common.js';
+import {$, api, capacity, checkCounts, countLabel, coursesFor, el, meta, notice, running, state} from './common.js';
 
-const states = {running: '运行中', stopping: '正在停止', stopped: '已停止', finished: '已结束', error: '运行异常'};
+const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
   selected: 'success', already: 'success', unknown: 'unknown',
 };
 const outcomes = {
-  full: '名额已满', selected: '选课成功', already: '已经选过', expired: '登录失效', conflict: '选课冲突',
-  unavailable: '教务系统暂不可用', limited: '请求过快', unknown: '结果待确认', closed: '选课未开放',
-  rejected: '提交未通过', network: '连接失败', tls: 'TLS 连接失败', proxy: '代理连接失败',
+  full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', expired: 'Session expired', conflict: 'Course conflict',
+  unavailable: 'Registrar unavailable', limited: 'Rate limited', unknown: 'Unconfirmed', closed: 'Enrollment closed',
+  rejected: 'Declined', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
 const tone = status => tones[status] ?? 'failed';
 const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
@@ -19,9 +19,9 @@ const anchored = 'popoverTargetElement' in HTMLButtonElement.prototype && CSS.su
 let plans = [], preview = false, logLimit;
 
 function attemptCount({status, attempts}) {
-  if (status === 'sending') return '第 ' + attempts + ' 次尝试';
-  if (attempts) return '已尝试 ' + attempts + ' 次';
-  return ['queued', 'waiting'].includes(status) ? '' : '未提交';
+  if (status === 'sending') return 'Attempt ' + attempts;
+  if (attempts) return countLabel(attempts, 'attempt');
+  return ['queued', 'waiting'].includes(status) ? '' : 'Not submitted';
 }
 
 function attemptOffset(item) {
@@ -51,28 +51,28 @@ function runResult(item) {
     while (start > 0 && receipts[start - 1] === code) start--;
     const range = start + 1 === end ? offset + end : (offset + start + 1) + '–' + (offset + end);
     const latest = current && end === receipts.length;
-    result.append(detailLine(latest ? item.message : outcomes[code] ?? '未选中',
-      '第 ' + range + ' 次', latest ? 'current' : 'note'));
+    result.append(detailLine(latest ? item.message : outcomes[code] ?? 'Failed',
+      '#' + range, latest ? 'current' : 'note'));
     end = start;
   }
-  if (offset > 0) result.append(el('p', 'note', '仅显示最近 ' + receipts.length + ' 次结果'));
+  if (offset > 0) result.append(el('p', 'note', 'Showing the last ' + receipts.length + ' results'));
   return result;
 }
 
 function detailResult(item) {
   if (item.status) return runResult(item);
   const {left, count} = capacity(item);
-  const seats = left === null ? '余量未知' : left ? '剩余 ' + left + ' 个名额' : '名额已满';
+  const seats = left === null ? 'Seats unknown' : left ? countLabel(left, 'seat') + ' left' : 'Course full';
   return detailLine(seats, count, 'detail-result current');
 }
 
 function renderDetail(panel, item) {
-  const info = meta(item.teacher, item.credits != null ? item.credits + ' 学分' : '', item.type);
-  const title = el('strong', '', item.name || '课程 ID ' + item.id);
+  const info = meta(item.teacher, item.credits != null ? countLabel(item.credits, 'credit') : '', item.type);
+  const title = el('strong', '', item.name || 'Course ID ' + item.id);
   const context = detailLine(meta(item.label, item.table || item.profileId),
-    item.name ? '课程 ID ' + item.id : '', 'detail-context');
+    item.name ? 'Course ID ' + item.id : '', 'detail-context');
   panel.replaceChildren(title);
-  if (info || item.no) panel.append(detailLine(info, item.no && '课程序号 ' + item.no));
+  if (info || item.no) panel.append(detailLine(info, item.no && 'Course no. ' + item.no));
   panel.append(detailResult(item), context);
 }
 
@@ -123,7 +123,7 @@ function paint(item) {
   const {cell, strip, panel, dots} = cells.get(item);
   cell.dataset.tone = tone(item.status ?? 'queued');
   const result = item.status ? meta(item.message, attemptCount(item)) : capacity(item).text;
-  strip.setAttribute('aria-label', meta(item.name || '课程 ID ' + item.id, item.teacher, result));
+  strip.setAttribute('aria-label', meta(item.name || 'Course ID ' + item.id, item.teacher, result));
   if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
     panel.querySelector('.detail-result').replaceWith(detailResult(item));
   }
@@ -134,7 +134,7 @@ function paint(item) {
   item.receipts.forEach((code, i) => {
     const dot = el('i');
     dot.dataset.tone = receiptTone(code);
-    dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (outcomes[code] ?? '未选中');
+    dot.title = 'Attempt ' + (offset + i + 1) + ' · ' + (outcomes[code] ?? 'Failed');
     dots.append(dot);
   });
 }
@@ -175,14 +175,14 @@ function buildBoard(container, courses, live) {
       check.append(box, label);
       header.append(check);
     }
-    const count = el('span', 'note', items.length + ' 门');
+    const count = el('span', 'note', countLabel(items.length, 'course'));
     if (live && accounts.size > 1) summaries.push({items, count});
     header.append(count);
     block.append(header);
     for (const [profile, rows] of groupBy(items, 'profileId')) {
       const row = el('section', 'table-row');
       const title = el('h3', '', rows[0].table || profile);
-      title.title = '课表 ID ' + profile;
+      title.title = 'Table ID ' + profile;
       const list = el('ul', 'course-list');
       for (const item of rows) {
         const cell = el('li', 'course-cell'), strip = el('button', 'course-strip');
@@ -232,7 +232,7 @@ function updateSelection() {
   }
   const labels = new Set(plans.map(c => c.label));
   const count = new Set(chosen().map(c => c.label)).size;
-  $('plan-count').textContent = meta(count + ' 个账号', chosen().length + ' 门课');
+  $('plan-count').textContent = meta(countLabel(count, 'account'), countLabel(chosen().length, 'course'));
   $('all-option').hidden = labels.size <= 1;
   $('all-accounts').checked = count === labels.size;
   $('all-accounts').indeterminate = count > 0 && count < labels.size;
@@ -240,14 +240,14 @@ function updateSelection() {
   $('idle').hidden = !!plans.length;
   const missing = state.config.accounts.filter(a => selected.has(a.label) && !a.configured);
   $('missing').hidden = !missing.length;
-  $('missing-users').textContent = missing.map(a => a.label).join('、');
+  $('missing-users').textContent = missing.map(a => a.label).join(', ');
   sync();
 }
 
 function updateMode() {
   $('mode-help').textContent = $('endless').checked
-    ? '选课还没开放时自动等待，名额已满时继续尝试。'
-    : '各课表轮流提交，名额已满时不再重试。';
+    ? 'Wait for enrollment to open and retry full courses.'
+    : 'Try each table in turn. Full courses won’t be retried.';
 }
 
 function showPreview(scope) {
@@ -277,10 +277,10 @@ function report(items, node) {
     else if (!item.attempts) totals.skipped++;
     else totals.failed++;
   }
-  const text = meta('已选 ' + totals.success + ' / ' + items.length,
-    totals.pending ? '待处理 ' + totals.pending : '', totals.failed ? '未选中 ' + totals.failed : '',
-    totals.skipped ? '未提交 ' + totals.skipped : '',
-    totals.unknown ? '待确认 ' + totals.unknown : '', totals.stopped ? '已停止 ' + totals.stopped : '');
+  const text = meta(totals.success + ' of ' + items.length + ' enrolled',
+    totals.pending ? totals.pending + ' pending' : '', totals.failed ? totals.failed + ' failed' : '',
+    totals.skipped ? totals.skipped + ' not submitted' : '',
+    totals.unknown ? totals.unknown + ' unconfirmed' : '', totals.stopped ? totals.stopped + ' stopped' : '');
   if (node.textContent !== text) node.textContent = text;
   return totals;
 }
@@ -289,7 +289,7 @@ function summary() {
   const totals = report(state.run.courses, $('progress'));
   for (const {items, count} of summaries) report(items, count);
   if (totals.unknown) {
-    notice('run-message', '有 ' + totals.unknown + ' 门课的结果待确认。重新提交前，请先到教务系统核对。', 'unknown');
+    notice('run-message', 'Check unconfirmed results in the university portal before retrying.', 'unknown');
   }
   if ($('run-output').open) showLog();
 }
@@ -297,7 +297,7 @@ function summary() {
 function showLog() {
   const log = $('log');
   const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.textContent = state.run?.log.join('\n') || '等待选课结果…';
+  log.textContent = state.run?.log.join('\n') || 'Waiting for enrollment results…';
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
@@ -312,8 +312,8 @@ function updateLegend() {
   }
   for (const node of document.querySelectorAll('.legend span')) {
     node.hidden = !live && !visible.has(node.dataset.tone);
-    if (node.dataset.tone === 'waiting') node.textContent = live ? '排队' : '已停止';
-    if (node.dataset.tone === 'retry') node.textContent = live ? '等待重试' : '暂时失败';
+    if (node.dataset.tone === 'waiting') node.textContent = live ? 'Queued' : 'Stopped';
+    if (node.dataset.tone === 'retry') node.textContent = live ? 'Retrying' : 'Retryable';
   }
 }
 
@@ -326,9 +326,9 @@ function showLive() {
   $('live').hidden = false;
   $('run-state').textContent = states[run.state];
   updateLegend();
-  $('run-time').textContent = meta(run.endless ? '持续抢课' : '普通选课',
-    run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ' 开始'));
-  notice('run-message', run.state === 'error' ? '运行异常，请核对选课结果。' : '', 'error');
+  $('run-time').textContent = meta(run.endless ? 'Keep trying' : 'Standard run',
+    run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ''));
+  notice('run-message', run.state === 'error' ? 'Run failed. Check the university portal.' : '', 'error');
   summary();
   sync();
 }
@@ -342,13 +342,13 @@ function showCheck() {
     if (seats.left === 0) full++;
     const row = el('div', 'check-row');
     const course = el('div', 'check-course');
-    course.append(el('strong', '', item.name || '课程 ID ' + item.id));
+    course.append(el('strong', '', item.name || 'Course ID ' + item.id));
     if (item.teacher) course.append(el('span', '', item.teacher));
     row.append(course, el('span', 'note', meta(item.label, item.table, item.name && 'ID ' + item.id)),
       el('span', 'note', seats.count), el('span', '', seats.text));
     return row;
   }));
-  $('check-summary').textContent = meta('有余量 ' + available, '已满 ' + full, '未知 ' + (courses.length - full - available));
+  $('check-summary').textContent = meta(available + ' open', full + ' full', (courses.length - full - available) + ' unknown');
   $('availability').hidden = false;
   $('availability').open = true;
 }
@@ -368,7 +368,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     updateLegend();
   };
   $('run-output').ontoggle = () => { if ($('run-output').open) showLog(); };
-  $('check-all').onclick = () => task('check-status', '正在查询余量…', async () => {
+  $('check-all').onclick = () => task('check-status', 'Checking seats…', async () => {
     $('availability').hidden = true;
     const courses = chosen();
     await checkCounts(courses, {label: state.config.inquiry ? null : courses[0].label});
@@ -379,14 +379,17 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   });
   $('start').onclick = () => {
     const courses = chosen();
-    $('confirm-title').textContent = (state.config.demo ? '模拟提交 ' : '向学校教务提交 ') + courses.length + ' 门课';
+    $('confirm-title').textContent = meta(state.config.demo ? 'Local demo' : 'University registrar',
+      countLabel(courses.length, 'course'));
     $('confirm-list').replaceChildren(...Array.from(groupBy(courses, 'label'), ([label, items]) =>
-      el('p', '', meta(label, new Set(items.map(c => c.profileId)).size + ' 张课表', items.length + ' 门课'))));
+      detailLine(label, meta(countLabel(new Set(items.map(c => c.profileId)).size, 'table'),
+        countLabel(items.length, 'course')))));
     const dirty = state.edits.size > 0;
-    $('confirm-detail').textContent = (dirty ? '先保存所有待选修改。' : '') +
-      ($('endless').checked ? '将持续等待开放和余量。' : '') +
-      (state.config.demo ? '本次仅发送到本地模拟教务。' : '提交会实际选课，停止运行不会撤销已选课程。');
-    $('submit-run').textContent = dirty ? '保存并提交' : '确认提交';
+    $('confirm-detail').textContent = (dirty ? 'All plan changes will be saved first. ' : '') +
+      ($('endless').checked ? 'The run will wait for enrollment to open and retry full courses. ' : '') +
+      (state.config.demo ? 'No requests will go to the university.'
+        : 'This sends your selections to the university. Stopping the run won’t drop any courses.');
+    $('submit-run').textContent = dirty ? 'Save and submit' : 'Submit';
     notice('confirm-status');
     $('confirm-run').showModal();
   };
@@ -394,7 +397,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     event.preventDefault();
     const labels = [...new Set(chosen().map(c => c.label))];
     const data = {labels, endless: $('endless').checked, previous: state.run?.id ?? null};
-    task('confirm-status', '正在提交…', async () => {
+    task('confirm-status', 'Submitting…', async () => {
       if (state.edits.size) await savePlan();
       await api('runs', data);
       $('confirm-run').close();
@@ -416,7 +419,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
     const events = new EventSource('/api/events');
     events.onerror = () => {
       state.connected = false;
-      notice('connection', '运行连接中断，正在重新连接。', 'error');
+      notice('connection', 'Connection lost. Reconnecting…', 'error');
       sync();
     };
     events.onmessage = event => {

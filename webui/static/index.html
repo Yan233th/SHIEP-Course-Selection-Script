@@ -1,95 +1,97 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>课程目录</title>
+  <title>Catalog</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="masthead">
-    <nav aria-label="主导航">
-      <a href="#courses">课程目录</a>
-      <a href="#run" id="run-link">选课运行</a>
-      <a href="#settings">账号与设置</a>
+    <nav aria-label="Main navigation">
+      <a href="#courses">Catalog</a>
+      <a href="#run" id="run-link">Enrollment</a>
+      <a href="#settings">Settings</a>
     </nav>
     <span class="note" id="environment"></span>
   </header>
-  <noscript>请启用 JavaScript 后重新打开此页面。</noscript>
+  <noscript>Enable JavaScript and reload this page.</noscript>
   <p class="notice" id="fatal" role="alert"></p>
   <p class="notice" id="connection" role="status"></p>
-  <main id="courses-page" aria-label="课程目录" hidden>
+  <main id="courses-page" aria-label="Catalog" hidden>
     <div class="scope">
-      <label>账号 <select id="account"></select></label>
-      <label>选课表 <select id="profile"></select></label>
-      <label class="check" id="source-option" hidden><input type="checkbox" id="use-inquiry">独立查询账号</label>
-      <button class="link" id="jump">查看待选</button>
-      <button class="secondary" id="query">查询课程</button>
+      <label>Account <select id="account"></select></label>
+      <label>Table <select id="profile"></select></label>
+      <label class="check" id="source-option" hidden><input type="checkbox" id="use-inquiry">Use inquiry account</label>
+      <div class="buttons">
+        <button class="link" id="jump">View plan</button>
+        <button id="query">Load courses</button>
+      </div>
+      <div class="controls">
+        <label class="search">
+          <span aria-hidden="true" class="glass"></span>
+          <input id="search" type="search" placeholder="Search courses" aria-label="Search courses"
+                 title="Search by title, instructor, number, ID or category. Try credits=2 or no=GE101.">
+        </label>
+        <label class="check"><input id="available" type="checkbox">Open seats</label>
+      </div>
     </div>
     <p id="catalog-status" class="notice" role="status"></p>
     <div class="catalog-grid">
       <section aria-labelledby="list-title">
-        <div class="controls">
-          <label class="search">
-            <span aria-hidden="true" class="glass"></span>
-            <input id="search" type="search" placeholder="课程名、教师、课程序号或 ID" aria-label="搜索课程"
-                   title="也可指定字段，例如 teacher=沈清、type=人文艺术、credits=2">
-          </label>
-          <label class="check"><input id="available" type="checkbox">仅看有余量</label>
-        </div>
         <div class="section-head">
-          <h2 id="list-title">开设课程</h2>
+          <h2 id="list-title">Courses</h2>
           <span id="count" class="note" role="status"></span>
-          <button class="link push" id="export" disabled>导出 CSV</button>
+          <button class="link push" id="export" disabled>Export CSV</button>
         </div>
         <ul id="results"></ul>
         <p class="empty" id="course-empty"></p>
         <div class="buttons pagination" id="pagination" hidden>
-          <button id="prev">上一页</button><span id="page" class="note"></span><button id="next">下一页</button>
+          <button id="prev">Previous</button><span id="page" class="note"></span><button id="next">Next</button>
         </div>
       </section>
       <aside id="shortlist" tabindex="-1" aria-labelledby="selected-title">
         <div class="section-head">
-          <h2 id="selected-title">待选课程</h2>
+          <h2 id="selected-title">Course plan</h2>
           <span class="note" id="selected-count"></span>
-          <button class="link push" id="add-ids">按 ID 添加</button>
+          <button class="link push" id="add-ids">Add by ID</button>
         </div>
         <div id="selected"></div>
-        <p class="empty" id="selection-empty">还没有待选课程。</p>
+        <p class="empty" id="selection-empty"></p>
         <div class="summary">
-          <span>合计学分 <strong id="total">0</strong></span>
-          <button class="link" id="check">刷新余量</button>
+          <span>Total credits <strong id="total">0</strong></span>
+          <button class="link" id="check">Refresh seats</button>
         </div>
         <div class="buttons">
-          <button class="primary" id="review">准备选课</button>
-          <button id="save">保存待选</button>
-          <button class="link" id="discard" hidden>撤销</button>
+          <button class="primary" id="review">Review</button>
+          <button id="save">Save plan</button>
+          <button class="link" id="discard" hidden>Discard</button>
         </div>
         <p id="plan-status" class="notice" role="status"></p>
       </aside>
     </div>
   </main>
 
-  <main id="run-page" aria-label="选课运行" hidden>
+  <main id="run-page" aria-label="Enrollment" hidden>
     <section id="prepare" aria-labelledby="prepare-title">
       <div class="run-bar">
-        <h2 id="prepare-title">待运行</h2>
+        <h2 id="prepare-title">Review plan</h2>
         <span class="note" id="plan-count"></span>
         <div class="buttons push">
-          <button class="link" id="last-run" hidden>上次运行</button>
-          <button id="check-all">检查余量</button>
-          <button class="primary" id="start">开始选课</button>
+          <button class="link" id="last-run" hidden>Last run</button>
+          <button id="check-all">Check seats</button>
+          <button class="primary" id="start">Start run</button>
         </div>
       </div>
       <div id="run-options">
-        <label class="check" id="all-option"><input id="all-accounts" type="checkbox">全选账号</label>
-        <label class="check"><input id="endless" type="checkbox">持续抢课</label>
+        <label class="check" id="all-option"><input id="all-accounts" type="checkbox">All accounts</label>
+        <label class="check"><input id="endless" type="checkbox">Keep trying</label>
         <span class="note" id="mode-help"></span>
       </div>
       <p id="missing" class="notice" hidden>
-        <span id="missing-users"></span> 尚未配置 Cookie。<a href="#settings">去填写</a>
+        Missing cookies for <span id="missing-users"></span>. <a href="#settings">Open settings</a>
       </p>
       <p id="check-status" class="notice" role="status"></p>
       <details id="availability" hidden>
@@ -97,74 +99,74 @@
         <div id="check-results"></div>
       </details>
       <div id="preview"></div>
-      <p class="empty" id="idle">还没有待选课程。<a href="#courses">去选课程</a></p>
+      <p class="empty" id="idle">No courses in your plan yet. <a href="#courses">Browse courses</a></p>
     </section>
     <section id="live" aria-labelledby="run-state" hidden>
       <div class="run-bar">
         <h2 id="run-state" role="status"></h2>
         <span class="note" id="progress" role="status"></span>
         <div class="buttons push">
-          <label class="check" title="每个圆点代表一次尝试，颜色表示这次的结果"><input id="show-attempts" type="checkbox" checked>显示尝试次数</label>
-          <button id="stop" class="danger">停止运行</button>
-          <button id="new-run">准备下次选课</button>
+          <label class="check" title="Each dot shows the outcome of one attempt."><input id="show-attempts" type="checkbox" checked>Show attempts</label>
+          <button id="stop" class="danger">Stop run</button>
+          <button id="new-run">New run</button>
         </div>
       </div>
       <div class="run-meta">
         <span class="note" id="run-time"></span>
         <div class="legend">
-          <span data-tone="waiting">排队</span><span data-tone="sending">提交中</span>
-          <span data-tone="success">已选</span><span data-tone="retry">等待重试</span>
-          <span data-tone="failed">未选中</span><span data-tone="unknown">待确认</span>
+          <span data-tone="waiting">Queued</span><span data-tone="sending">Submitting</span>
+          <span data-tone="success">Enrolled</span><span data-tone="retry">Retrying</span>
+          <span data-tone="failed">Failed</span><span data-tone="unknown">Unconfirmed</span>
         </div>
       </div>
       <div id="tasks"></div>
       <details id="run-output">
-        <summary>运行记录</summary>
-        <pre id="log" aria-label="运行记录"></pre>
+        <summary>Run log</summary>
+        <pre id="log" aria-label="Run log"></pre>
       </details>
     </section>
     <p id="run-message" class="notice" role="status"></p>
   </main>
 
-  <main id="settings-page" aria-label="账号与设置" hidden>
+  <main id="settings-page" aria-label="Settings" hidden>
     <p class="notice" id="settings-note">
       <span id="config-hint"></span>
-      <button class="link" id="save-pending" hidden>保存待选</button>
+      <button class="link" id="save-pending" hidden>Save plan</button>
     </p>
     <section aria-labelledby="account-title">
       <div class="section-head">
-        <h2 id="account-title">选课账号</h2>
+        <h2 id="account-title">Accounts</h2>
         <div class="buttons push">
-          <button class="link" id="validate-all">验证全部</button>
-          <button class="primary" id="add-account">添加账号</button>
+          <button class="link" id="validate-all">Verify all</button>
+          <button class="primary" id="add-account">Add account</button>
         </div>
       </div>
       <div id="accounts"></div>
-      <p class="empty" id="no-accounts">先添加账号和选课表，即可查询课程或直接添加课程 ID。</p>
+      <p class="empty" id="no-accounts">Add an account and a course table to load courses or add them by ID.</p>
       <p id="validation" class="notice" role="status"></p>
     </section>
     <section aria-labelledby="inquiry-title">
       <div class="section-head">
-        <h2 id="inquiry-title">独立查询账号</h2><span class="note">可选</span>
-        <button class="link push" id="add-inquiry">添加</button>
+        <h2 id="inquiry-title">Inquiry account</h2><span class="note">Optional</span>
+        <button class="link push" id="add-inquiry">Add</button>
       </div>
       <div id="inquiry"></div>
-      <p class="hint" id="no-inquiry">默认使用当前选课账号查询。可指定另一个账号，只用于查课和检查余量。</p>
+      <p class="hint" id="no-inquiry">Use a separate account to look up courses and check seats.</p>
     </section>
-    <section aria-labelledby="network-title">
-      <div class="section-head"><h2 id="network-title">学期与网络</h2></div>
+    <section id="network-section" aria-labelledby="network-title">
+      <div class="section-head"><h2 id="network-title">Semester and network</h2></div>
       <form id="network" autocomplete="off">
         <div class="fields">
-          <label>项目 ID <span lang="en">projectId</span><input name="projectId" placeholder="例如 1"></label>
-          <label>学期 ID <span lang="en">semesterId</span><input name="semesterId" placeholder="用于查询余量"></label>
+          <label>Project ID<input name="projectId" placeholder="e.g. 1"></label>
+          <label>Semester ID<input name="semesterId" placeholder="For seat counts"></label>
         </div>
-        <label class="check"><input type="checkbox" name="useProxy">使用代理</label>
+        <label class="check"><input type="checkbox" name="useProxy">Use proxy</label>
         <div id="proxy-field" hidden>
-          <label>代理地址<input name="proxy" type="password" autocomplete="off" aria-describedby="proxy-hint"></label>
+          <label>Proxy address<input name="proxy" type="password" autocomplete="off" aria-describedby="proxy-hint"></label>
           <p class="hint" id="proxy-hint"></p>
         </div>
         <div class="buttons">
-          <button class="primary" type="submit">保存设置</button>
+          <button class="primary" type="submit">Save settings</button>
           <p id="settings-status" class="notice" role="status"></p>
         </div>
       </form>
@@ -173,8 +175,8 @@
 
   <dialog id="account-dialog" aria-labelledby="editor-title">
     <form id="editor" autocomplete="off">
-      <h2 id="editor-title">添加账号</h2>
-      <label>账号名称<input name="label" required autofocus placeholder="用于区分账号"></label>
+      <h2 id="editor-title">Add account</h2>
+      <label>Account name<input name="label" required autofocus placeholder="A unique name"></label>
       <div class="fields">
         <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off"></label>
         <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off"></label>
@@ -182,29 +184,31 @@
       <p class="hint" id="cookie-hint"></p>
       <div id="editor-tables">
         <div class="section-head">
-          <h3>选课表</h3><button type="button" class="link push" id="add-table">添加课表</button>
+          <h3>Course tables</h3><button type="button" class="link push" id="add-table">Add table</button>
         </div>
         <div id="tables"></div>
       </div>
-      <label id="inquiry-profiles" hidden>课表 ID<input name="profiles" placeholder="多张课表用空格或逗号分隔"></label>
+      <label id="inquiry-profiles" hidden>Table IDs<input name="profiles" placeholder="Use spaces or commas"></label>
       <p id="edit-status" class="notice" role="alert"></p>
       <div class="buttons">
-        <button type="button" class="link danger" id="delete-account">删除账号</button>
-        <button class="push" type="button" data-close>取消</button>
-        <button type="submit" class="primary">保存账号</button>
+        <button type="button" class="link danger" id="delete-account">Delete account</button>
+        <div class="buttons push">
+          <button type="button" data-close>Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
       </div>
     </form>
   </dialog>
 
   <dialog id="ids-dialog" aria-labelledby="ids-title">
     <form id="ids-form">
-      <h2 id="ids-title">按 ID 添加</h2>
-      <label>目标课表<select id="ids-table" required></select></label>
-      <label>课程 ID<textarea rows="3" id="ids" autofocus required placeholder="多个 ID 用空格或逗号分隔"></textarea></label>
+      <h2 id="ids-title">Add by ID</h2>
+      <label>Destination table<select id="ids-table" required></select></label>
+      <label>Course IDs<textarea rows="3" id="ids" autofocus required placeholder="Use spaces or commas"></textarea></label>
       <p id="ids-status" class="notice" role="alert"></p>
       <div class="buttons">
-        <button type="button" data-close class="push">取消</button>
-        <button type="submit" class="primary">加入待选</button>
+        <button type="button" data-close class="push">Cancel</button>
+        <button type="submit" class="primary">Add to plan</button>
       </div>
     </form>
   </dialog>
@@ -216,8 +220,8 @@
       <p id="confirm-detail" class="hint"></p>
       <p id="confirm-status" class="notice" role="alert"></p>
       <div class="buttons">
-        <button class="push" type="button" data-close autofocus>取消</button>
-        <button class="primary" type="submit" id="submit-run">确认提交</button>
+        <button class="push" type="button" data-close autofocus>Cancel</button>
+        <button class="primary" type="submit" id="submit-run">Submit</button>
       </div>
     </form>
   </dialog>

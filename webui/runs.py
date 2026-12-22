@@ -39,22 +39,22 @@ class Runs:
 
     def start(self, config, data, title_for):
         if self.busy:
-            raise web.HTTPConflict(text="已有选课任务正在运行")
+            raise web.HTTPConflict(text="A run is already in progress")
         if data.get("previous") != (self.current and self.current["id"]):
-            raise web.HTTPConflict(text="运行记录已更改，请先核对上一次结果")
+            raise web.HTTPConflict(text="Run history changed. Review the latest results first")
         labels = data.get("labels")
         endless = data.get("endless", False)
-        require(isinstance(labels, list) and labels and type(endless) is bool, "请选择运行账号")
+        require(isinstance(labels, list) and labels and type(endless) is bool, "Select an account to run")
         labels = [field(label) for label in labels]
-        require(len(set(labels)) == len(labels), "请勿重复选择账号")
+        require(len(set(labels)) == len(labels), "Select each account only once")
         users = [get_user(config, label) for label in labels]
         job = Selection(config, users, endless=endless)
         courses = []
         for user, plan in job.plans:
-            require(plan, "所选账号没有待选课程")
+            require(plan, "A selected account has no planned courses")
             require(
                 all(user.get("cookies", {}).get(k) for k in ("JSESSIONID", "SERVERNAME")),
-                f"{user['label']} 尚未配置 Cookie",
+                f"Missing cookies for {user['label']}",
             )
             profiles = {str(t["profileId"]): t.get("name", "") for t in user["tables"]}
             for item in plan:

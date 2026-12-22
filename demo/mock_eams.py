@@ -172,12 +172,12 @@ async def main():
                 (
                     "--start",
                     "",
-                    ["Course ID g1: Selection Succeeded!", "Course ID g4: Failed (reason: 名额已满)"],
+                    ["Course ID g1: Selection Succeeded!", "Course ID g4: Failed (reason: Course full)"],
                 ),
                 (
                     "--start",
                     "",
-                    ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: 名额已满)"],
+                    ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: Course full)"],
                 ),
                 ("--inquire", "\nn\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
                 ("--add", "1\ng2,g3\n", ["Successfully added 2/2"]),

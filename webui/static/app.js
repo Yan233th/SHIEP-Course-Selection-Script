@@ -40,8 +40,8 @@ function update(config, action, preferred) {
     state.counts.clear();
     notice('catalog-status');
   }
-  $('environment').textContent = config.demo ? '本地模拟教务' :
-    '学校教务' + (config.semesterId ? ' · 学期 ' + config.semesterId : '');
+  $('environment').textContent = config.demo ? 'Local demo' :
+    'University registrar' + (config.semesterId ? ' · Semester ' + config.semesterId : '');
   settings.render(action);
   catalog.render();
   sync();
@@ -49,7 +49,7 @@ function update(config, action, preferred) {
 
 async function save(data) {
   if (state.edits.size && !['plan', 'network'].includes(data.action)) {
-    throw new Error('修改账号前，请先保存或撤销待选修改。');
+    throw new Error('Save or discard changes to your plan before editing accounts.');
   }
   const config = await api('config', data);
   update(config, data.action, data.action === 'account' ? data.label.trim() : state.account?.label);
@@ -86,7 +86,7 @@ const board = initBoard({
         state.counts.set(course.id, {enrolled: null, limit: null});
       }
       catalog.redraw(false);
-      notice('catalog-status', '选课已结束，点击「刷新余量」查看最新人数。');
+      notice('catalog-status', 'Run complete. Choose “Refresh seats” to get current counts.');
     }
     catalog.loadDemo();
   },
@@ -150,6 +150,6 @@ try {
   window.addEventListener('hashchange', route);
   route();
 } catch (error) {
-  notice('fatal', '无法初始化页面。' + error.message, 'error');
+  notice('fatal', 'Could not load the page. ' + error.message, 'error');
 }
 board.connect();

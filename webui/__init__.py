@@ -52,8 +52,8 @@ async def body(request):
     try:
         data = await request.json()
     except (ValueError, RecursionError) as exc:
-        raise web.HTTPBadRequest(text="请求数据格式错误") from exc
-    require(isinstance(data, dict), "请求数据格式错误")
+        raise web.HTTPBadRequest(text="Invalid request body") from exc
+    require(isinstance(data, dict), "Invalid request body")
     return data
 
 
@@ -78,9 +78,9 @@ class Interface:
 
     def require_idle(self):
         if self.runs.busy:
-            raise web.HTTPConflict(text="选课正在运行，请在结束后操作")
+            raise web.HTTPConflict(text="Wait for the current run to finish")
         if self.query_lock.locked():
-            raise web.HTTPConflict(text="查询进行中，请稍后重试")
+            raise web.HTTPConflict(text="A query is in progress. Try again shortly")
 
     def sync_titles(self, view, previous=None):
         term = view["projectId"], view["semesterId"]
@@ -135,7 +135,7 @@ class Interface:
                     if "label" not in data and config.get("INQUIRY_USER_DATA"):
                         labels.append(None)
                     users = [get_user(config, label) for label in labels]
-                    require(users, "请先添加账号")
+                    require(users, "Add an account first")
                     results = await asyncio.gather(*(validate_account(config, user) for user in users))
                     return web.json_response(
                         [{"label": label, **result} for label, result in zip(labels, results)]
@@ -145,7 +145,7 @@ class Interface:
                     user = get_user(config, label)
                     profiles = profile_ids(user)
                     if data.get("profileId") is not None:
-                        require(data["profileId"] in profiles, "找不到选课表")
+                        require(data["profileId"] in profiles, "Course table not found")
                         profiles = [data["profileId"]]
                     result = await catalog(config, user, profiles)
                     for pid, rows in result["tables"].items():
@@ -166,7 +166,7 @@ class Interface:
                             for cid in table.get("course_ids", [])
                         }
                     )
-                    require(ids, "请先添加待选课程")
+                    require(ids, "Add courses to your plan first")
                     async with Registrar(config, user) as client:
                         enrollments = await client.enrollments()
                     return web.json_response({cid: counts(enrollments, cid) for cid in ids})
@@ -180,7 +180,7 @@ class Interface:
 
     async def stop(self, request):
         if not self.runs.current or request.match_info["id"] != self.runs.current["id"]:
-            raise web.HTTPNotFound(text="找不到该次运行")
+            raise web.HTTPNotFound(text="Run not found")
         self.runs.stop()
         return web.json_response({"state": self.runs.current["state"]})
 
@@ -215,7 +215,7 @@ def make_app(path=Path("config.toml"), *, demo=False):
 
 
 def serve(*, demo, port):
-    print("本地模拟教务 · 临时配置" if demo else "上海电力大学教务 · config.toml")
+    print("Local demo · Temporary settings" if demo else "University registrar · config.toml")
     web.run_app(
         make_app(demo=demo),
         host="127.0.0.1",

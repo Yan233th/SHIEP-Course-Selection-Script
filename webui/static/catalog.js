@@ -1,4 +1,4 @@
-import {$, api, button, capacity, checkCounts, coursesFor, el, ids, meta, notice, running,
+import {$, api, button, capacity, checkCounts, countLabel, coursesFor, el, ids, meta, notice, running,
         source, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
@@ -19,7 +19,8 @@ function populateProfiles() {
   const tables = profiles();
   const previous = profile.value;
   const options = tables.map(t => new Option(tableName(t), t.profileId));
-  if (tables.length > 1) options.unshift(new Option('全部课表', ''));
+  if (!tables.length) options.push(new Option('None', ''));
+  if (tables.length > 1) options.unshift(new Option('All tables', ''));
   profile.replaceChildren(...options);
   if (options.some(o => o.value === previous)) profile.value = previous;
 }
@@ -62,7 +63,7 @@ function exportCSV() {
     {type: 'text/csv;charset=utf-8'}));
   const link = el('a');
   link.href = url;
-  link.download = '课程目录.csv';
+  link.download = 'courses.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -71,9 +72,9 @@ function syncActions() {
   for (const node of $('results').querySelectorAll('.action')) {
     const table = tableFor(node.dataset.profile);
     const added = table && ids(table).includes(node.dataset.id);
-    node.textContent = added ? '已加入' : '加入';
+    node.textContent = added ? 'Added' : 'Add';
     node.setAttribute('aria-pressed', String(!!added));
-    node.setAttribute('aria-label', (added ? '移出待选，' : '加入待选，') + node.dataset.description);
+    node.setAttribute('aria-label', (added ? 'Remove from plan, ' : 'Add to plan, ') + node.dataset.description);
     node.disabled = state.busy || running() || !state.account?.tables.length;
   }
 }
@@ -87,20 +88,20 @@ function drawResults(reset = true) {
   page = Math.max(0, Math.min(page, pages - 1));
   const scope = filteredProfiles();
   const loaded = scope.filter(t => state.catalogs.get(source())?.has(t.profileId)).length;
-  const count = all.length === visible.length ? visible.length : visible.length + ' / ' + all.length;
-  $('count').textContent = loaded ? meta(count + ' 门',
-    loaded < scope.length ? '已查 ' + loaded + ' / ' + scope.length + ' 张课表' : '') : '';
+  const count = all.length === visible.length ? visible.length : visible.length + ' of ' + all.length;
+  $('count').textContent = loaded ? meta(count,
+    loaded < scope.length ? loaded + ' of ' + scope.length + ' tables loaded' : '') : '';
   $('export').disabled = !visible.length;
   const empty = $('course-empty');
   empty.replaceChildren();
   if (!profiles().length) {
-    const link = el('a', '', '账号与设置');
+    const link = el('a', '', 'Settings');
     link.href = '#settings';
-    empty.append('请在', link, '中添加账号和选课表。');
+    empty.append('Add an account and a course table in ', link, '.');
   } else if (!loaded) {
-    empty.textContent = '点击「查询课程」加载目录。已知课程 ID 可以直接添加。';
+    empty.textContent = 'Choose “Load courses” to browse the catalog, or add courses by ID.';
   } else if (!visible.length) {
-    empty.textContent = all.length ? '未找到匹配的课程。' : '这张课表没有开设课程。';
+    empty.textContent = all.length ? 'No matching courses.' : 'No courses in this table.';
   }
 
   const slice = visible.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -109,17 +110,17 @@ function drawResults(reset = true) {
     const seats = capacity(course);
     const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
     const profileName = !profile.value ? tableName(tableFor(profileId) ?? {profileId}) : '';
-    summary.append(el('span', 'course-name', name || '课程 ID ' + id),
-      el('span', 'meta', meta(teacher, credits != null ? credits + ' 学分' : '', profileName)));
+    summary.append(el('span', 'course-name', name || 'Course ID ' + id),
+      el('span', 'meta', meta(teacher, credits != null ? countLabel(credits, 'credit') : '', profileName)));
     const identifiers = el('p', 'meta identifiers');
-    if (name) identifiers.append(el('span', '', '课程 ID ' + id));
-    if (no) identifiers.append(el('span', '', '课程序号 ' + no));
-    identifiers.append(el('span', '', '课表 ID ' + profileId));
+    if (name) identifiers.append(el('span', '', 'Course ID ' + id));
+    if (no) identifiers.append(el('span', '', 'Course no. ' + no));
+    identifiers.append(el('span', '', 'Table ID ' + profileId));
     info.append(summary, el('p', 'meta', meta(type, seats.count)), identifiers);
     const action = el('button', 'action');
     action.dataset.id = id;
     action.dataset.profile = profileId;
-    action.dataset.description = meta(name, teacher, '课程 ID ' + id);
+    action.dataset.description = meta(name, teacher, 'Course ID ' + id);
     row.append(info, el('span', seats.left ? 'seats' : 'seats full', seats.text), action);
     return row;
   }));
@@ -149,7 +150,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     $('query').disabled = locked || !profiles().length;
     const hasCatalog = filteredProfiles().some(t => state.catalogs.get(source())?.get(t.profileId)?.size);
     $('check').disabled = locked || !(hasCourses || hasCatalog);
-    $('review').textContent = running() ? '查看运行' : '准备选课';
+    $('review').textContent = running() ? 'View run' : 'Review';
     $('review').disabled = !running() && (!hasCourses || state.busy);
     $('save').disabled = locked || !state.edits.size;
     $('discard').hidden = !state.edits.size;
@@ -196,11 +197,11 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
         const id = course.name ? 'ID ' + course.id : '';
         const description = meta(title, course.teacher, id);
         const row = el('li'), head = el('div', 'item-head'), actions = el('div', 'buttons');
-        const up = button('↑', '上移' + description, () => move(table, i, -1));
-        const down = button('↓', '下移' + description, () => move(table, i, 1));
+        const up = button('↑', 'Move up, ' + description, () => move(table, i, -1));
+        const down = button('↓', 'Move down, ' + description, () => move(table, i, 1));
         up.disabled = i === 0;
         down.disabled = i === ids(table).length - 1;
-        actions.append(up, down, button('×', '移除' + description, () => move(table, i, null)));
+        actions.append(up, down, button('×', 'Remove ' + description, () => move(table, i, null)));
         head.append(el('strong', '', title), actions);
         row.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
         list.append(row);
@@ -209,14 +210,15 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       });
       $('selected').append(group);
     }
-    $('selected-count').textContent = courses.length + ' 门';
-    $('jump').textContent = courses.length ? '查看待选 ' + courses.length : '查看待选';
+    $('selected-count').textContent = courses.length;
+    $('jump').textContent = courses.length ? 'View plan (' + courses.length + ')' : 'View plan';
     $('selection-empty').hidden = courses.length > 0;
-    $('selection-empty').textContent = state.account ? '还没有待选课程。' : '请先添加选课账号。';
+    $('selection-empty').textContent = state.account
+      ? 'Add courses from the catalog or enter their IDs.' : 'Add an account first.';
     $('total').textContent = unknown ? '—' : Number(credits.toFixed(2));
-    $('total').title = unknown ? unknown + ' 门课尚未获取学分' : '';
+    $('total').title = unknown ? 'Credits unavailable for ' + countLabel(unknown, 'course') : '';
     const dirty = state.edits.size;
-    notice('plan-status', dirty ? '有 ' + dirty + ' 张课表待保存，保存时一并写入。' : '');
+    notice('plan-status', dirty ? 'Saving updates ' + countLabel(dirty, 'table') + ' across all accounts.' : '');
     sync();
   }
 
@@ -227,7 +229,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
 
   async function query(selected) {
     const label = source();
-    await task('catalog-status', '正在查询课程…', async () => {
+    await task('catalog-status', 'Loading courses…', async () => {
       const profileId = selected.length === 1 ? selected[0].profileId : null;
       const data = await api('catalog', {label, profileId});
       const catalog = state.catalogs.get(label) ?? new Map();
@@ -238,7 +240,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       }
       state.catalogs.set(label, catalog);
       redraw();
-      notice('catalog-status', data.warnings.join('　'), 'error');
+      notice('catalog-status', data.warnings.join(' · '), 'error');
     });
   }
 
@@ -291,26 +293,26 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     const table = tableFor($('ids-table').value);
     const values = splitIds($('ids').value);
     if (!values.length || !values.every(v => /^[a-zA-Z0-9_.-]+$/.test(v))) {
-      return notice('ids-status', '请输入有效的课程 ID。', 'error');
+      return notice('ids-status', 'Enter valid course IDs.', 'error');
     }
     const combined = [...new Set([...ids(table), ...values])];
-    if (combined.length === ids(table).length) return notice('ids-status', '课程已在待选列表中。');
+    if (combined.length === ids(table).length) return notice('ids-status', 'Already in your plan.');
     edit(table, combined);
     $('ids-dialog').close();
   };
-  $('check').onclick = () => task('catalog-status', '正在更新余量…', async () => {
+  $('check').onclick = () => task('catalog-status', 'Refreshing seat counts…', async () => {
     const selected = state.account ? coursesFor(state.account) : [];
     await checkCounts([...rows(), ...selected], {label: source()});
     redraw(false);
-    notice('catalog-status', '余量已更新');
+    notice('catalog-status', 'Seat counts updated');
   });
   $('review').onclick = review;
-  $('save').onclick = () => task('plan-status', '正在保存…', async () => {
+  $('save').onclick = () => task('plan-status', 'Saving…', async () => {
     await savePlan();
-    notice('plan-status', state.config.demo ? '已保存到演示配置' : '已写入 config.toml');
+    notice('plan-status', state.config.demo ? 'Demo plan saved' : 'Saved to config.toml');
   });
   $('discard').onclick = () => {
-    if (confirm('撤销所有账号未保存的待选修改？')) discard();
+    if (confirm('Discard unsaved plan changes for all accounts?')) discard();
   };
 
   return {
@@ -319,7 +321,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       const accounts = state.config.accounts;
       account.replaceChildren(...accounts.map(u => new Option(u.label, u.label)));
       if (state.account) account.value = state.account.label;
-      else account.add(new Option(state.config.inquiry?.label ?? '未配置'));
+      else account.add(new Option(state.config.inquiry?.label ?? 'None'));
       $('source-option').hidden = !state.config.inquiry || !state.account;
       $('use-inquiry').checked = state.inquiry;
       populateProfiles();
