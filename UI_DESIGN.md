@@ -12,7 +12,7 @@ Use the page names as navigation. The active link supplies the browser title. Re
 | 选课运行 | Accounts, tables, courses, progress and **停止运行** | Open a course for its result or expand **运行记录** for recent events |
 | 账号与设置 | Accounts, tables, validation results and network settings | Open a dialog to edit an account. Enable **使用代理** to reveal its address field |
 
-Keep the page white. Separate groups with space and thin rules. Reserve shadows for dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
+Keep the page white. Separate groups with space and thin rules. Reserve shadows for popovers and dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
 
 At 840px and narrower, move the shortlist below the catalog and provide **查看待选** to jump to it. On the board, move table headings above their courses. Wrap the list and keep each course on one line.
 
@@ -38,16 +38,18 @@ Keep horizontal and vertical radii **1:1** at every size. [style.css](webui/stat
 | Element | Radius based on the shorter side of its border box |
 | --- | --- |
 | Buttons, single-line fields, selects and search | Half the short side. A 42px search field gets a 21px radius |
-| Multiline fields | 12% of the short side, clamped to 18–24px |
+| Multiline fields and course popovers | 12% of the short side, clamped to 18–24px |
 | Dialogs | 10% of the short side, clamped to 32–48px |
 
-For single-line controls, the browser reduces the shared `999px` radius to fit. For dialogs and textareas, one `ResizeObserver` in [app.js](webui/static/app.js) supplies `--short-side` as a length. A percentage in `border-radius` resolves against width and height separately. On a 480 × 243px dialog, the clamped radius must be 32px on both axes.
+For single-line controls, the browser reduces the shared `999px` radius to fit. For dialogs, textareas and open popovers, one `ResizeObserver` in [app.js](webui/static/app.js) supplies `--short-side` as a length. A percentage in `border-radius` resolves against width and height separately. On a 480 × 243px dialog, the clamped radius must be 32px on both axes.
 
 ## Run board
 
-Group courses by account, then table. Keep plan order during retries. In each 38px strip, show only the title on the left and the teacher on the right. Use the course ID when the title is unavailable. Truncate long names with an ellipsis and show the full text in the detail dialog.
+Group courses by account, then table. Keep plan order during retries. In each 38px strip, show only the title on the left and the teacher on the right. Use the course ID when the title is unavailable. Truncate long names with an ellipsis and show the full text in the course details.
 
-**The 3px border shows the current state.** Keep the interior white. Pair the colors with a legend, an accessible button name and a result in the detail dialog.
+Open details next to the strip. Prefer the space above it so the next row stays in view. Clicking the same strip again, clicking outside or pressing Escape closes the popover. Clicking another strip switches directly to that course. Keep the strip and its open details in place as receipts arrive or the stream reconnects. Browsers without anchored popovers expand details inline.
+
+**The 3px border shows the current state.** Keep the interior white. Pair the colors with a legend, an accessible button name and a result in the course details.
 
 | Border | `data-tone` | Meaning |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ Group courses by account, then table. Keep plan order during retries. In each 38
 | Red | `failed` | Unsuccessful or unable to submit |
 | Purple | `unknown` | Outcome uncertain. Check the university system before trying again |
 
-**The 6px dots below the strip record completed attempts.** Keep the latest 24, with `+N` for older attempts. A full course in **持续抢课** gets a red dot for the reply and an amber border while it waits. Hiding **尝试点** leaves the count and history available in the dialog.
+**The 6px dots below the strip record completed attempts.** Keep the latest 24, with `+N` for older attempts. A full course in **持续抢课** gets a red dot for the reply and an amber border while it waits. Hiding **尝试点** leaves the count and history available in the course details.
 
 Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 
@@ -66,4 +68,4 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 
 1. Start a [fresh demo](README.md#start-locally) at phone width. Add 陆川’s course and **电力系统分析**. Check that **查看待选** reaches both tables and that the long title leaves room for 陆川 on the board.
 2. Run in standard mode. The first attempt for 陆川’s course returns HTTP 503. After the retry, expect an amber dot, a green dot and a green border.
-3. Tab to the course, press Enter to open it and Escape to return. Resize the window with a tall account dialog or a short course dialog open. Check that corners stay symmetric and the bottom buttons remain reachable.
+3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.

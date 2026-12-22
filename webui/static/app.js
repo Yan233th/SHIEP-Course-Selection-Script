@@ -105,7 +105,7 @@ function route() {
   if (page === 'run') {
     if (currentOnly && !running()) board.showPreview(new Set([state.account?.label]));
     else board.visit();
-  }
+  } else board.closeDetail();
   if (page === 'courses') catalog.loadDemo();
   currentOnly = false;
   window.scrollTo(0, 0);
@@ -120,6 +120,11 @@ const corners = new ResizeObserver(entries => {
 for (const node of document.querySelectorAll('dialog, textarea')) {
   corners.observe(node, {box: 'border-box'});
 }
+document.addEventListener('beforetoggle', ({target, newState}) => {
+  if (!target.hasAttribute('popover')) return;
+  if (newState === 'open') corners.observe(target, {box: 'border-box'});
+  else corners.unobserve(target);
+}, true);
 
 for (const node of document.querySelectorAll('[data-close]')) {
   node.onclick = () => node.closest('dialog').close();

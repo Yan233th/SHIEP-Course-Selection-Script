@@ -14,7 +14,8 @@ const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' 
 const selected = new Set();
 const cells = [];
 const summaries = [];
-let plans = [], preview = false, detail = null, logLimit;
+const anchored = 'popoverTargetElement' in HTMLButtonElement.prototype && CSS.supports('position-area: top');
+let plans = [], preview = false, logLimit;
 
 function describe(item) {
   const name = item.name || 'ID ' + item.id;
@@ -22,9 +23,7 @@ function describe(item) {
   return meta(name, item.teacher, result);
 }
 
-function showDetail(item) {
-  detail = item;
-  $('detail-title').textContent = item.name || 'ID ' + item.id;
+function renderDetail(panel, item) {
   const lines = [
     meta(item.label, item.table || item.profileId, '课程 ID ' + item.id),
     meta(item.teacher, item.no, item.type, item.credits != null ? item.credits + ' 学分' : ''),
@@ -35,14 +34,39 @@ function showDetail(item) {
     const history = item.receipts.map(code => receipts[code] ?? '未选中').join(' → ');
     lines.push((item.attempts > item.receipts.length ? '近期回执　' : '回执　') + history);
   }
-  $('detail-content').replaceChildren(...lines.filter(Boolean).map(line => el('p', '', line)));
-  if (!$('detail').open) $('detail').showModal();
+  panel.replaceChildren(el('strong', '', item.name || 'ID ' + item.id),
+    ...lines.filter(Boolean).map(line => el('p', '', line)));
 }
 
-function paint({cell, strip, dots}, item) {
+function courseDetail(strip, item) {
+  const panel = el('div', 'course-detail');
+  if (anchored) {
+    panel.popover = 'auto';
+    strip.popoverTargetElement = panel;
+    panel.onbeforetoggle = event => {
+      if (event.newState === 'open') renderDetail(panel, item);
+    };
+  } else {
+    panel.hidden = true;
+    strip.setAttribute('aria-expanded', 'false');
+    strip.onclick = () => {
+      panel.hidden = !panel.hidden;
+      strip.setAttribute('aria-expanded', String(!panel.hidden));
+      if (!panel.hidden) renderDetail(panel, item);
+    };
+  }
+  return panel;
+}
+
+function closeDetail(nextFocus = null) {
+  const panel = anchored && $('run-page').querySelector(':popover-open');
+  if (panel && !panel.parentElement.contains(nextFocus)) panel.hidePopover();
+}
+
+function paint({cell, strip, panel, dots}, item) {
   cell.dataset.tone = tone(item.status ?? 'queued');
-  strip.title = describe(item);
-  strip.setAttribute('aria-label', strip.title);
+  strip.setAttribute('aria-label', describe(item));
+  if (anchored ? panel.matches(':popover-open') : !panel.hidden) renderDetail(panel, item);
   if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
   const offset = item.attempts - item.receipts.length - Number(item.status === 'sending');
   dots.replaceChildren();
@@ -53,6 +77,12 @@ function paint({cell, strip, dots}, item) {
     dot.title = '第 ' + (offset + i + 1) + ' 次 · ' + (receipts[code] ?? '未选中');
     dots.append(dot);
   });
+}
+
+function updateCourse(patch, index) {
+  const course = state.run.courses[index];
+  Object.assign(course, patch);
+  paint(cells[index], course);
 }
 
 function groupBy(items, field) {
@@ -98,14 +128,15 @@ function buildBoard(container, courses, live) {
       for (const item of rows) {
         const cell = el('li', 'course-cell'), strip = el('button', 'course-strip');
         strip.append(el('strong', '', item.name || 'ID ' + item.id), el('span', 'teacher', item.teacher ?? ''));
-        strip.onclick = () => showDetail(item);
         cell.append(strip);
         const dots = live ? el('span', 'attempts') : null;
         if (dots) {
           dots.setAttribute('aria-hidden', 'true');
           cell.append(dots);
         }
-        elements.set(item, {cell, strip, dots});
+        const panel = courseDetail(strip, item);
+        cell.append(panel);
+        elements.set(item, {cell, strip, panel, dots});
         paint(elements.get(item), item);
         list.append(cell);
       }
@@ -165,6 +196,7 @@ function updateMode() {
 
 function showPreview(scope) {
   if (running()) return showLive();
+  closeDetail();
   preview = true;
   notice('run-message');
   $('live').hidden = true;
@@ -230,6 +262,7 @@ function updateLegend() {
 function showLive() {
   const run = state.run;
   if (!run) return;
+  if (preview) closeDetail();
   preview = false;
   $('prepare').hidden = true;
   $('live').hidden = false;
@@ -237,7 +270,6 @@ function showLive() {
   updateLegend();
   $('run-time').textContent = meta(run.endless ? '持续抢课' : '普通选课',
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ' 开始'));
-  buildBoard($('tasks'), run.courses, true);
   notice('run-message', run.state === 'error' ? '运行异常，请核对选课结果。' : '', 'error');
   summary();
   sync();
@@ -261,6 +293,7 @@ function showCheck() {
 }
 
 export function initBoard({task, savePlan, changed, refreshCounts}) {
+  $('run-page').addEventListener('focusin', event => closeDetail(event.target));
   $('all-accounts').onchange = event => {
     selected.clear();
     if (event.target.checked) for (const item of plans) selected.add(item.label);
@@ -269,7 +302,6 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   $('endless').onchange = updateMode;
   $('last-run').onclick = showLive;
   $('new-run').onclick = () => showPreview(new Set(state.run.courses.map(c => c.label)));
-  $('detail').onclose = () => { detail = null; };
   $('show-attempts').onchange = event => {
     $('tasks').classList.toggle('no-dots', !event.target.checked);
     updateLegend();
@@ -331,33 +363,32 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
         const wasRunning = running();
         state.connected = true;
         notice('connection');
+        if (data.run && old?.id === data.run.id) {
+          // Keep each course and its button in place across snapshots of the same run.
+          data.run.courses.forEach(updateCourse);
+          data.run.courses = old.courses;
+        } else if (data.run) buildBoard($('tasks'), data.run.courses, true);
         state.run = data.run;
         logLimit = data.logLimit;
         if (state.run && (running() || !preview || old?.id !== state.run.id)) {
           if ($('confirm-run').open) $('confirm-run').close();
-          const index = old?.id === state.run.id ? old.courses.indexOf(detail) : -1;
-          if ($('detail').open && index >= 0) showDetail(state.run.courses[index]);
-          else if ($('detail').open) $('detail').close();
           showLive();
         } else if (!state.run && old && state.config) showPreview();
         changed(wasRunning && !running());
         return;
       }
       if (data.runId !== state.run?.id) return;
-      const course = state.run.courses[data.index];
-      Object.assign(course, data.patch);
+      updateCourse(data.patch, data.index);
       if (data.line) {
         state.run.log.push(data.line);
         if (state.run.log.length > logLimit) state.run.log.shift();
       }
-      paint(cells[data.index], course);
-      if (detail === course) showDetail(course);
       summary();
     };
   }
 
   return {
-    sync, connect, showPreview,
+    sync, connect, showPreview, closeDetail,
     visit() {
       if (running() || (state.run && !preview)) showLive();
       else showPreview(preview && plans.length ? new Set(selected) : null);

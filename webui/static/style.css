@@ -21,7 +21,7 @@ ul { list-style: none; }
 a { color: var(--blue); text-underline-offset: 4px; }
 button, select, input, textarea { font: inherit; font-size: 14px; color: inherit; }
 button, select, summary, .check, input[type=checkbox] { cursor: pointer; }
-button, select, input:not([type=checkbox]), textarea, .search, dialog {
+button, select, input:not([type=checkbox]), textarea, .search, dialog, [popover] {
   corner-shape: superellipse(1.5);
   border-radius: 999px;
 }
@@ -129,28 +129,30 @@ aside { align-self: start; scroll-margin-top: 16px; }
 form label:not(.check) { display: block; font-size: 14px; }
 form label > span { color: var(--muted); font-size: 13px; margin-left: 5px; }
 form input:not([type=checkbox]), form select, textarea { width: 100%; margin-top: 6px; }
-textarea { resize: vertical; border-radius: clamp(18px, var(--short-side, 0px) * .12, 24px); }
+textarea { resize: vertical; }
+textarea, [popover] { border-radius: clamp(18px, var(--short-side, 0px) * .12, 24px); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-form > * + *, dialog > .buttons, #detail-content { margin-top: 18px; }
+form > * + * { margin-top: 18px; }
 #network { max-width: 560px; margin-top: 14px; }
 #network .notice { margin: 0; }
+dialog, [popover] {
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgb(24 28 32 / 10%);
+  overflow-wrap: anywhere;
+}
 dialog {
   width: min(480px, calc(100% - 32px));
   max-height: calc(100dvh - 44px);
-  border: 1px solid var(--rule);
   border-radius: clamp(32px, var(--short-side, 0px) * .1, 48px);
-  color: var(--ink);
   padding: clamp(18px, 4vw, 28px);
-  box-shadow: 0 12px 40px rgb(24 28 32 / 10%);
-  overflow-wrap: anywhere;
 }
 dialog::backdrop { background: rgb(20 25 32 / 22%); }
 dialog h2 { font-size: 19px; }
 dialog .buttons { margin-top: 24px; }
 #tables > div { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; margin-top: 10px; }
 #tables input { margin-top: 0; }
-#detail-content, #confirm-list { font-size: 14px; line-height: 1.9; }
-#confirm-list { border-block: 1px solid var(--rule); padding-block: 12px; }
+#confirm-list { border-block: 1px solid var(--rule); padding-block: 12px; font-size: 14px; line-height: 1.9; }
 
 #run-page { margin-top: 20px; }
 .run-bar { border-bottom: 1px solid var(--rule); min-height: 48px; padding-bottom: 12px; }
@@ -181,6 +183,20 @@ dialog .buttons { margin-top: 24px; }
 .course-strip > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .course-strip strong { font-size: 14px; }
 .course-strip .teacher { flex: none; max-width: 45%; font-size: 13px; color: var(--muted); }
+.course-detail { font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.course-detail strong { display: block; margin-bottom: 6px; font-size: 16px; }
+.course-detail:not([popover]) { padding: 10px 4px; }
+.course-detail[popover] {
+  inset: auto;
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  position-visibility: anchors-visible;
+  margin: 18px 12px;
+  width: min(380px, 100% - 24px);
+  /* Try the other side before shrinking below half the space around a 38px strip. */
+  max-height: max(100% - 36px, 50dvh - 56px);
+  padding: 16px 20px;
+}
 [data-tone=waiting] { --signal: #a4a8aa; }
 [data-tone=sending] { --signal: #1268d5; }
 [data-tone=success] { --signal: #008453; }
