@@ -13,7 +13,7 @@ const outcomes = {
 const tone = status => tones[status] ?? 'failed';
 const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
 const selected = new Set();
-const cells = [];
+const cells = new WeakMap();
 const summaries = [];
 const anchored = 'popoverTargetElement' in HTMLButtonElement.prototype && CSS.supports('position-area: top');
 let plans = [], preview = false, logLimit;
@@ -58,7 +58,8 @@ function runResult(item) {
   return result;
 }
 
-function seatResult(item) {
+function detailResult(item) {
+  if (item.status) return runResult(item);
   const {left, count} = capacity(item);
   const seats = left === null ? '余量未知' : left ? '剩余 ' + left + ' 个名额' : '名额已满';
   return detailLine(seats, count, 'detail-result current');
@@ -71,7 +72,7 @@ function renderDetail(panel, item) {
     item.name ? '课程 ID ' + item.id : '', 'detail-context');
   panel.replaceChildren(title);
   if (info || item.no) panel.append(detailLine(info, item.no && '课程序号 ' + item.no));
-  panel.append(item.status ? runResult(item) : seatResult(item), context);
+  panel.append(detailResult(item), context);
 }
 
 const keepStopVisible = new ResizeObserver(entries => {
@@ -117,10 +118,14 @@ function closeDetail(nextFocus = null) {
   if (panel && !panel.parentElement.contains(nextFocus)) panel.hidePopover();
 }
 
-function paint({cell, strip, dots}, item) {
+function paint(item) {
+  const {cell, strip, panel, dots} = cells.get(item);
   cell.dataset.tone = tone(item.status ?? 'queued');
   const result = item.status ? meta(item.message, attemptCount(item)) : capacity(item).text;
   strip.setAttribute('aria-label', meta(item.name || '课程 ID ' + item.id, item.teacher, result));
+  if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
+    panel.querySelector('.detail-result').replaceWith(detailResult(item));
+  }
   if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
   const offset = attemptOffset(item);
   dots.replaceChildren();
@@ -136,11 +141,7 @@ function paint({cell, strip, dots}, item) {
 function updateCourse(patch, index) {
   const course = state.run.courses[index];
   Object.assign(course, patch);
-  paint(cells[index], course);
-  const {panel} = cells[index];
-  if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
-    panel.querySelector('.detail-result').replaceWith(runResult(course));
-  }
+  paint(course);
 }
 
 function groupBy(items, field) {
@@ -153,7 +154,6 @@ function groupBy(items, field) {
 }
 
 function buildBoard(container, courses, live) {
-  const elements = new Map();
   container.replaceChildren();
   const accounts = groupBy(courses, 'label');
   if (live) summaries.length = 0;
@@ -194,18 +194,14 @@ function buildBoard(container, courses, live) {
         }
         const panel = courseDetail(strip, item);
         cell.append(panel);
-        elements.set(item, {cell, strip, panel, dots});
-        paint(elements.get(item), item);
+        cells.set(item, {cell, strip, panel, dots});
+        paint(item);
         list.append(cell);
       }
       row.append(title, list);
       block.append(row);
     }
     container.append(block);
-  }
-  if (live) {
-    cells.length = 0;
-    for (const course of courses) cells.push(elements.get(course));
   }
 }
 
@@ -373,6 +369,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   $('check-all').onclick = () => task('run-message', '正在检查待选课程…', async () => {
     const courses = chosen();
     await checkCounts(courses, {label: state.config.inquiry ? null : courses[0].label});
+    plans.forEach(paint);
     showCheck();
     refreshCounts();
     notice('run-message');
