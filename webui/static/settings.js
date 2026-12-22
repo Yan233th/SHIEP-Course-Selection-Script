@@ -103,8 +103,8 @@ export function initSettings({task, save, savePlan}) {
 
   function sync() {
     const locked = state.busy || running();
-    for (const node of document.querySelectorAll('#settings-page button, #editor button')) {
-      node.disabled = locked && !node.hasAttribute('data-close');
+    for (const node of document.querySelectorAll('#settings-page button, #editor button:not([data-close])')) {
+      node.disabled = locked;
     }
     $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
     $('save-pending').hidden = !state.edits.size || running();
@@ -144,6 +144,9 @@ export function initSettings({task, save, savePlan}) {
   $('add-account').onclick = () => editAccount(null, false);
   $('add-inquiry').onclick = () => editAccount(null, true);
   $('add-table').onclick = () => appendTable().focus();
+  $('editor-tables').onclick = event => {
+    if (event.target.matches('button')) dialog.closedBy = 'closerequest';
+  };
   $('delete-account').onclick = () => {
     if (confirm('删除“' + editing.label + '”的账号配置' + (inquiry ? '？' : '及全部待选课程？'))) {
       writeAccount({action: inquiry ? 'remove-inquiry' : 'remove', label: editing.label});

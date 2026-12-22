@@ -4,11 +4,13 @@ import {initSettings} from './settings.js';
 import {initBoard} from './board.js';
 
 let currentOnly = false;
+const cancelButtons = document.querySelectorAll('[data-close]');
 
 function sync() {
   catalog.sync();
   settings.sync();
   board.sync();
+  for (const button of cancelButtons) button.disabled = state.busy;
 }
 
 async function task(status, title, work) {
@@ -126,8 +128,16 @@ document.addEventListener('beforetoggle', ({target, newState}) => {
   else corners.unobserve(target);
 }, true);
 
-for (const node of document.querySelectorAll('[data-close]')) {
-  node.onclick = () => node.closest('dialog').close();
+for (const button of cancelButtons) {
+  const dialog = button.closest('dialog');
+  button.onclick = () => dialog.close();
+  dialog.onbeforetoggle = event => {
+    if (event.newState === 'open') dialog.closedBy = 'any';
+  };
+  dialog.oninput = () => { dialog.closedBy = 'closerequest'; };
+  dialog.oncancel = event => {
+    if (state.busy) event.preventDefault();
+  };
 }
 window.addEventListener('beforeunload', event => {
   if (!state.edits.size) return;

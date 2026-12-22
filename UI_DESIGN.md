@@ -29,7 +29,11 @@ Keep feedback local to the control. A pointer passing over the board should neve
 | Press an enabled button | Apply `translateY(1px)` while pressed and release it instantly. No transition or layout shift |
 | Navigate by keyboard | Show a 2px navy focus outline. For search, outline the whole field |
 
-Use native links, buttons, `<details>` and `<dialog>`. Label icon buttons with the action and its target. Explain blocked actions nearby. When an account lacks cookies, **去填写** takes the student to settings. In the submission dialog, name the destination, list the selected accounts and counts, and focus **取消** first.
+Use native links, buttons, `<details>`, popovers and `<dialog>`. Label icon buttons with the action and its target. Explain blocked actions nearby. When an account lacks cookies, **去填写** takes the student to settings.
+
+Reserve modal dialogs for editing and confirmation. A click outside cancels an untouched form. After an edit, keep the draft open until the student saves, chooses **取消** or presses Escape.
+
+In the submission dialog, name the destination, list the selected accounts and counts, and focus **取消** first. A click outside cancels the confirmation. Once a save or submission starts, disable cancellation until the server replies.
 
 ## Corners
 
