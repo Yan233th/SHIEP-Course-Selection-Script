@@ -1,5 +1,5 @@
-import {$, api, button, capacity, checkCounts, countLabel, coursesFor, el, ids, meta, notice, running,
-        source, splitIds, state, tableKey, tableName} from './common.js';
+import {$, api, button, capacity, checkCounts, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
+        running, source, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
 const fields = ['id', 'no', 'name', 'teacher', 'type', 'credits', 'enrolled', 'limit'];
@@ -111,7 +111,7 @@ function drawResults(reset = true) {
     const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
     const profileName = !profile.value ? tableName(tableFor(profileId) ?? {profileId}) : '';
     summary.append(el('span', 'course-name', name || 'Course ID ' + id),
-      el('span', 'meta', meta(teacher, credits != null ? countLabel(credits, 'credit') : '', profileName)));
+      el('span', 'meta', meta(teacher, profileName, creditLabel(credits))));
     const identifiers = el('p', 'meta identifiers');
     if (name) identifiers.append(el('span', '', 'Course ID ' + id));
     if (no) identifiers.append(el('span', '', 'Course no. ' + no));

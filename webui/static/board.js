@@ -1,4 +1,4 @@
-import {$, api, capacity, checkCounts, countLabel, coursesFor, el, meta, notice, running, state} from './common.js';
+import {$, api, capacity, checkCounts, countLabel, coursesFor, creditLabel, el, meta, notice, running, state} from './common.js';
 
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
@@ -67,7 +67,7 @@ function detailResult(item) {
 }
 
 function renderDetail(panel, item) {
-  const info = meta(item.teacher, item.credits != null ? countLabel(item.credits, 'credit') : '', item.type);
+  const info = meta(item.teacher, item.type, creditLabel(item.credits));
   const title = el('strong', '', item.name || 'Course ID ' + item.id);
   const context = detailLine(meta(item.label, item.table || item.profileId),
     item.name ? 'Course ID ' + item.id : '', 'detail-context');

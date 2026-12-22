@@ -21,7 +21,8 @@ export function notice(id, text = '', level = '') {
 }
 
 export const meta = (...parts) => parts.filter(v => v != null && v !== '').join(' · ');
-export const countLabel = (n, noun) => n + ' ' + noun + (Number(n) === 1 ? '' : 's');
+export const countLabel = (n, noun, space = ' ') => n + space + noun + (Number(n) === 1 ? '' : 's');
+export const creditLabel = n => n == null ? '' : countLabel(n, 'credit', '\u00a0');
 export const tableName = table => table.name || table.profileId;
 export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
 
