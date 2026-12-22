@@ -41,7 +41,8 @@ function runResult(item) {
   const offset = attemptOffset(item);
   // Stopping or starting another submission leaves the last result intact.
   const last = receipts.at(-1);
-  const current = status === last || (status === 'retry' && ['full', 'limited', 'unavailable'].includes(last));
+  const current = status === last || (status === 'waiting' && last === 'closed') ||
+    (status === 'retry' && ['full', 'limited', 'unavailable'].includes(last));
   if (!current) result.append(detailLine(item.message, attemptCount(item), 'current'));
   let end = receipts.length;
   while (end > 0) {
