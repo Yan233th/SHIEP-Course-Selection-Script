@@ -1,4 +1,4 @@
-# Web UI
+# UI Design
 
 In the [demo](README.md#start-locally), 沈清 and 周遥 both teach **建筑与城市阅读**. Keep the title and teacher together so students can tell the sections apart. During a run, keep each course in place so a student can glance away and find it again.
 

@@ -34,7 +34,7 @@ The server binds to `127.0.0.1`. For an SSH session, forward the port from your 
 
 A service restart clears run history and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles. Resolve any **待确认** result in the university system before trying that course again.
 
-See [UI.md](UI.md) for layout, interaction and visual feedback.
+See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
 
 ## Configuration
 
