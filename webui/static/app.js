@@ -111,6 +111,16 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+// Percentage radii resolve against each axis separately. Use one length for both.
+const corners = new ResizeObserver(entries => {
+  for (const {target, borderBoxSize: [box]} of entries) {
+    target.style.setProperty('--short-side', Math.min(box.inlineSize, box.blockSize) + 'px');
+  }
+});
+for (const node of document.querySelectorAll('dialog, textarea')) {
+  corners.observe(node, {box: 'border-box'});
+}
+
 for (const node of document.querySelectorAll('[data-close]')) {
   node.onclick = () => node.closest('dialog').close();
 }
