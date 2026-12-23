@@ -18,7 +18,7 @@ Keep the page white. Separate groups with space and thin rules. Reserve shadows 
 
 Expanding a catalog entry keeps its title, teacher, seat count and **Add** button in place. Wrap each ID with its label. Show **Check seats** results just below the run controls so they stay in view even with a long plan. Lead with the title and teacher and align counts on the right.
 
-Place search and **Open seats** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, omit the counts and link to Settings from the toolbar and the run preview.
+Place search and **Seats available** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, omit the counts and link to Settings from the toolbar and the run preview.
 
 Use the same column widths in Settings. List each account once on the left. Stack **Inquiry** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table.
 
