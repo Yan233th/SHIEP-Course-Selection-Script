@@ -28,19 +28,23 @@ async function task(status, title, work) {
   }
 }
 
-function update(config, action, preferred) {
+function update(config, {action, label, previous, tables} = {}) {
   const before = state.config?.inquiry;
   const {account, projectId, semesterId} = config.inquiry;
+  let preferred = state.account?.label;
+  if (action === 'account' && (previous === preferred || (!previous && tables.length))) {
+    preferred = label.trim();
+  }
   state.config = config;
   state.account = config.accounts.find(a => a.label === preferred)
     ?? config.accounts.find(a => a.tables.length) ?? config.accounts[0] ?? null;
   if (action === 'plan') state.edits.clear();
-  if (!action || action === 'account' || action === 'remove') {
-    state.catalogs.clear();
+  if (action === 'account' || action === 'remove') {
+    state.catalogs.delete(action === 'account' ? previous : label);
     notice('catalog-status');
   }
   if (!before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
-      (action === 'account' && account === preferred)) {
+      (action === 'account' && account === previous)) {
     state.counts.clear();
     $('available').checked = false;
     notice('catalog-status');
@@ -60,7 +64,7 @@ async function save(data) {
     throw new Error('Save or discard changes to your plan before editing accounts.');
   }
   const config = await api('config', data);
-  update(config, data.action, data.action === 'account' ? data.label.trim() : state.account?.label);
+  update(config, data);
 }
 
 function savePlan() {

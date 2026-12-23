@@ -321,6 +321,28 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("validate")
             self.assertCountEqual(calls, [("Seats", ".action"), ("陈同学", ".action")])
 
+    async def test_new_cookies_invalidate_titles_only_for_the_edited_account(self):
+        labels = ("林同学", "陈同学")
+        for label in labels:
+            await self.post("catalog", label=label, profileId="general")
+        await self.post(
+            "config",
+            action="plan",
+            edits=[{"label": label, "profileId": "general", "course_ids": ["g1"]} for label in labels],
+        )
+        await self.post(
+            "config",
+            action="account",
+            previous="林同学",
+            label="林同学",
+            JSESSIONID="new-session",
+            tables=[{"profileId": "general"}],
+        )
+        view = await (await self.client.get("/api/config")).json()
+        first, second = view["accounts"]
+        self.assertFalse(first["tables"][0]["details"])
+        self.assertEqual(second["tables"][0]["details"]["g1"]["teacher"], "沈清")
+
     async def test_long_run_keeps_total_attempts_and_bounds_history(self):
         await self.post(
             "config",

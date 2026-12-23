@@ -92,7 +92,7 @@ class Interface:
         return config, view
 
     def title(self, label, profile, course_id):
-        return self.titles.get((label, profile), {}).get(course_id, {})
+        return self.titles.get(label, {}).get(profile, {}).get(course_id, {})
 
     def config_response(self, view):
         for account in view["accounts"]:
@@ -111,8 +111,11 @@ class Interface:
         data = await body(request)
         self.require_idle()
         view = self.settings.save(data)
-        previous = data["revision"] if data["action"] in ("plan", "inquiry", "network") else None
-        self.sync_titles(view, previous)
+        self.sync_titles(view, data["revision"])
+        if data["action"] == "account":
+            self.titles.pop(data.get("previous"), None)
+        elif data["action"] == "remove":
+            self.titles.pop(data["label"].strip(), None)
         return self.config_response(view)
 
     async def query(self, request):
@@ -142,8 +145,11 @@ class Interface:
                         require(data["profileId"] in profiles, "Course table not found")
                         profiles = [data["profileId"]]
                     result = await catalog(config, user, profiles)
+                    titles = self.titles.setdefault(label, {})
+                    for pid in profiles:
+                        titles.pop(pid, None)
                     for pid, rows in result["tables"].items():
-                        self.titles[label, pid] = {
+                        titles[pid] = {
                             row["id"]: {key: row[key] for key in ("name", "teacher", "credits", "no", "type")}
                             for row in rows
                         }
