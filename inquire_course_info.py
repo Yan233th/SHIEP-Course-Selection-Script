@@ -36,7 +36,7 @@ async def inquire_course_info():
     user = choose_catalog_account(config)
     if user is None:
         return
-    print(f"Fetching courses for {user['label']} and checking seats...")
+    print(f"Fetching courses for {user['label']}...")
     try:
         result = await catalog(config, user)
     except EamsError as exc:
@@ -44,7 +44,7 @@ async def inquire_course_info():
         return
     for warning in result["warnings"]:
         print(warning)
-    courses = [row for rows in result["tables"].values() for row in rows]
+    courses = [dict(row, profileId=pid) for pid, rows in result["tables"].items() for row in rows]
     if not courses:
         print("No courses found.")
         return
@@ -63,7 +63,7 @@ async def inquire_course_info():
         for item in filtered:
             row = {k: v if v is not None else "N/A" for k, v in item.items()}
             print(
-                f"ID: {row['id']}, No: {row['no']}, Type: {row['type']}, "
+                f"Table: {row['profileId']}, ID: {row['id']}, No: {row['no']}, Type: {row['type']}, "
                 f"Credits: {row['credits']}, Enrolled: {row['enrolled']}/{row['limit']}, "
                 f"Name: {row['name']}, Teacher: {row['teacher']}"
             )
@@ -75,7 +75,10 @@ async def inquire_course_info():
         ):
             export_csv(filtered)
         if input("Do you want to add any course to config.toml? (y/n): ").strip().lower() == "y":
-            add_courses_directly(allowed_ids={row["id"] for row in filtered})
+            matches = {}
+            for row in filtered:
+                matches.setdefault((user["label"], row["profileId"]), set()).add(row["id"])
+            add_courses_directly(matches)
     print("--- Course Inquiry Ended ---")
 
 

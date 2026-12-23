@@ -283,31 +283,32 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
     return True
 
 
-def add_courses_directly(allowed_ids: set[str] | None = None):
-    """
-    Directly add known course IDs to config without querying.
-    Use case: user already has course IDs from browser or previous query.
-    """
+def add_courses_directly(matches: dict[tuple[str, str], set[str]] | None = None):
+    """Add known IDs freely, or restrict catalog results to their original account and table."""
     print("--- Add Courses to Config ---")
 
     # List available user configurations
     users = list_user_configs()
 
-    print("\nAvailable user configurations:")
-    print("  [0] Create new user")
-    user_map = {}
-    idx = 1
-    for user in users:
-        for table in user["tables"]:
-            print(f"  [{idx}] {user['label']} - profileId: {table['profileId']}")
-            user_map[idx] = (user['label'], table['profileId'])
-            idx += 1
+    targets = [(u["label"], t["profileId"]) for u in users for t in u["tables"]]
+    if matches is not None:
+        targets = [target for target in targets if target in matches]
+        if not targets:
+            print("The matching tables are no longer configured.")
+            return
 
     # User selects target config or creates new
     try:
-        choice_idx = int(input("\nSelect user configuration [number]: ").strip())
+        if matches is not None and len(targets) == 1:
+            choice_idx = 1
+        else:
+            if matches is None:
+                print("  [0] Create a user or add a table")
+            for index, (label, pid) in enumerate(targets, 1):
+                print(f"  [{index}] {label} - profileId: {pid}")
+            choice_idx = int(input("\nSelect a course table [number]: ").strip())
 
-        if choice_idx == 0:
+        if choice_idx == 0 and matches is None:
             # Create new user or add table to existing user
             print("\n--- Create New User / Add Table ---")
             label = input("Enter user label (e.g., User_Alice): ").strip()
@@ -348,15 +349,15 @@ def add_courses_directly(allowed_ids: set[str] | None = None):
             selected_label = label
             selected_profile_id = profile_id
 
-        elif choice_idx in user_map:
-            selected_label, selected_profile_id = user_map[choice_idx]
+        elif 1 <= choice_idx <= len(targets):
+            selected_label, selected_profile_id = targets[choice_idx - 1]
             print(f"Selected: {selected_label} - profileId: {selected_profile_id}")
 
         else:
             print("Invalid selection")
             return
 
-        # Enter course IDs with retry loop
+        allowed_ids = matches[selected_label, selected_profile_id] if matches is not None else None
         while True:
             course_ids_input = input("\nEnter course ID(s) to add (space/comma separated, or 'q' to cancel): ").strip()
 
@@ -374,7 +375,7 @@ def add_courses_directly(allowed_ids: set[str] | None = None):
             if allowed_ids is not None:
                 missing = [cid for cid in course_ids if cid not in allowed_ids]
                 if missing:
-                    print(f"Course ID(s) not found in current results: {', '.join(missing)}")
+                    print(f"Course ID(s) not in this table's results: {', '.join(missing)}")
                     continue
 
             success_count = 0

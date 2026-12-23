@@ -148,5 +148,7 @@ def course_info(row: dict, enrollments: dict) -> dict:
 def filter_courses(courses, keyword):
     key, sep, value = keyword.partition("=")
     field = key.strip().casefold() if sep else "name"
+    if field == "profileid":
+        field = "profileId"
     term = (value if sep else keyword).strip().casefold()
     return [course for course in courses if term in str(course.get(field, "")).casefold()]

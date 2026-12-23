@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 from random import random, uniform
 
@@ -194,13 +195,23 @@ async def main():
                 ),
                 ("--inquire", "\nn\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
                 ("--add", "1\ng2,g3\n", ["Successfully added 2/2"]),
-                ("--inquire", "id=g6\nn\ny\n1\ng6\nq\n", ["Successfully added 1/1"]),
+                ("--inquire", "id=g6\nn\ny\ng6\nq\n", ["Table: general", "Successfully added 1/1"]),
                 ("--check", "", ["Total checked: 5", "available courses: 4"]),
             ]:
                 output = await cli(directory, option, answers)
                 if not all(s in output for s in expected):
                     raise RuntimeError(f"{option} returned unexpected output:\n{output}")
                 print(f"  {option}: {', '.join(expected)}", flush=True)
+
+            # Both accounts have the same table IDs. Choose the second account's first table.
+            path = Path(directory) / "config.toml"
+            path.write_text(tomli_w.dumps(demo_config(config["EAMS_ORIGIN"])))
+            output = await cli(directory, "--inquire", "2\n\nn\ny\n1\nm1\ng2\nq\n")
+            users = tomllib.loads(path.read_text())["USER_CONFIGS"]
+            plans = [[table["course_ids"] for table in user["tables"]] for user in users]
+            if plans != [[[], []], [["g2"], []]]:
+                raise RuntimeError(f"Unexpected plans after catalog selection: {plans}\n{output}")
+            print("  --inquire: results stayed with the selected account and table")
 
 
 if __name__ == "__main__":

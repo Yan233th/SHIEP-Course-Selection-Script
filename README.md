@@ -59,7 +59,7 @@ Run `uv run --frozen main.py` with one command.
 | Command | Action |
 | --- | --- |
 | `--web [--demo] [--port PORT]` | Start the local web server |
-| `--inquire` | Choose an account with tables, search its courses, export CSV or add a result to a table |
+| `--inquire` | Choose an account with tables, search its courses, export CSV or add results to their original table |
 | `--add` | Add known course IDs without a lookup |
 | `--validate` | Check the configured logins |
 | `--check` | Report available, full and unknown counts for saved courses |
