@@ -34,7 +34,7 @@ def demo_config(origin):
             }
             for label, cookies in ACCOUNTS.items()
         ],
-        "ENROLLMENT_DATA_API_PARAMS": TERM,
+        "INQUIRY": {"account": "林同学", **TERM},
     }
 
 
@@ -167,14 +167,14 @@ async def main():
         with tempfile.TemporaryDirectory() as directory:
             config = {
                 "EAMS_ORIGIN": str(target.make_url("/")).rstrip("/"),
-                "INQUIRY_USER_DATA": {"profileId": ["general"], "cookies": COOKIES},
-                "ENROLLMENT_DATA_API_PARAMS": TERM,
+                "INQUIRY": {"account": "Seats", **TERM},
                 "USER_CONFIGS": [
                     {
                         "label": "Demo",
                         "cookies": COOKIES,
                         "tables": [{"profileId": "general", "course_ids": ["g1", "g4"]}],
-                    }
+                    },
+                    {"label": "Seats", "cookies": ACCOUNTS["陈同学"], "tables": []},
                 ],
             }
             (Path(directory) / "config.toml").write_text(tomli_w.dumps(config))

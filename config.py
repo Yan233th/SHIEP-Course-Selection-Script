@@ -1,6 +1,16 @@
 import re
 
 DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
+DEFAULT_PROJECT_ID = "1"
+
+
+def inquiry_settings(config):
+    inquiry = config.get("INQUIRY", {})
+    return {
+        "account": inquiry.get("account", ""),
+        "projectId": str(inquiry.get("projectId", "")) or DEFAULT_PROJECT_ID,
+        "semesterId": str(inquiry.get("semesterId", "")),
+    }
 
 
 def eams_origin(settings):

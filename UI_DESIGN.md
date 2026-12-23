@@ -12,13 +12,15 @@ Keep navigation links at the same weight on every page. Mark the current page wi
 | --- | --- | --- |
 | Catalog | Account, table, search, seats and course plan | Expand a course for its ID, number, type and enrollment |
 | Enrollment | Accounts, tables, courses, progress and **Stop run** | Open a course for its result or expand **Run log** for recent events |
-| Settings | Accounts, tables, validation results and network settings | Open a dialog to edit an account. Enable **Use proxy** to reveal its address field |
+| Settings | Accounts, tables, verification results, Inquiry and Network | Open a dialog to edit an account. Enable **Use proxy** to reveal its address field |
 
 Keep the page white. Separate groups with space and thin rules. Reserve shadows for popovers and dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
 
 Expanding a catalog entry keeps its title, teacher, seat count and **Add** button in place. Wrap each ID with its label. Show **Check seats** results just below the run controls so they stay in view even with a long plan. Lead with the title and teacher and align counts on the right.
 
-Place search and **Open seats** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Use the same column widths for **Accounts** and **Semester and network** in Settings.
+Place search and **Open seats** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, link to Settings from the plan and the run preview.
+
+Use the same column widths in Settings. List each account once on the left. Stack **Inquiry** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table.
 
 At 840px and narrower, stack the columns and provide **View plan** to jump to the course plan. On the board, move table headings above their courses. Wrap the list and keep each course on one line.
 

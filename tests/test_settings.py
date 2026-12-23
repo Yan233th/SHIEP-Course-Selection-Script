@@ -1,5 +1,6 @@
 import json
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -46,8 +47,6 @@ class SettingsTests(unittest.TestCase):
         old = self.create()
         self.save(
             action="network",
-            projectId="1",
-            semesterId="2",
             useProxy=True,
             proxy="socks5://secret:password@localhost:8080",
         )
@@ -83,7 +82,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [self.path])
 
     def test_proxy_validation_and_reuse(self):
-        form = dict(action="network", projectId="1", semesterId="2")
+        form = dict(action="network")
         for address in ("", "bad", "socks5://a b:1080", "http://localhost:70000", "http://localhost"):
             with self.subTest(address=address), self.assertRaises(ConfigError):
                 self.save(**form, useProxy=True, proxy=address)
@@ -110,7 +109,8 @@ class SettingsTests(unittest.TestCase):
         self.path.symlink_to(target)
         edits = [{"label": "A", "profileId": "10", "course_ids": ["7", "8"]}]
         view = self.save(action="plan", edits=edits)
-        self.assertEqual(view["inquiry"]["profiles"], ["123"])
+        self.assertEqual(view["inquiry"]["account"], "Inquiry")
+        self.assertEqual(view["accounts"][1]["tables"][0]["profileId"], "123")
         self.assertTrue(self.path.is_symlink())
         saved = self.settings.read()[0]
         self.assertEqual(saved["version"], 42)
@@ -135,12 +135,67 @@ class SettingsTests(unittest.TestCase):
                 )
             self.assertEqual(self.path.read_bytes(), before)
 
+    def test_inquiry_tracks_renames_and_clears_only_the_reference_on_delete(self):
+        self.assertEqual(self.create()["inquiry"], {"account": "", "projectId": "1", "semesterId": ""})
+        self.save(action="account", label="Seats", tables=[])
+        self.save(action="inquiry", account="Seats", projectId="7", semesterId="384")
+        renamed = self.save(action="account", previous="Seats", label="New", tables=[])
+        self.assertEqual(renamed["inquiry"]["account"], "New")
+        self.save(action="network", useProxy=False)
+        self.assertEqual(self.settings.read()[1]["inquiry"], renamed["inquiry"])
+        view = self.save(action="remove", label="New")
+        self.assertEqual(view["inquiry"], {"account": "", "projectId": "7", "semesterId": "384"})
+        before = self.path.read_bytes()
+        with self.assertRaises(ConfigError):
+            self.save(action="inquiry", account="Missing", semesterId="384")
+        self.assertEqual(self.path.read_bytes(), before)
+        view = self.save(action="inquiry", account="A", semesterId="384")
+        self.assertEqual(view["inquiry"]["projectId"], "1")
+
+    def test_legacy_inquiry_is_migrated_only_on_save(self):
+        self.create()
+        config, _ = self.settings.read()
+        config["INQUIRY_USER_DATA"] = {
+            "label": "A", "cookies": {"JSESSIONID": "different-secret", "SERVERNAME": "c1"},
+            "profileId": [10, "10", 12],
+        }
+        config["ENROLLMENT_DATA_API_PARAMS"] = {"semesterId": 384}
+        write_config(self.path, config)
+        before = self.path.read_bytes()
+        _, view = self.settings.read()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertNotIn("secret", json.dumps(view))
+        self.assertEqual(view["inquiry"], {"account": "A (2)", "projectId": "1", "semesterId": "384"})
+        self.assertEqual([t["profileId"] for t in view["accounts"][1]["tables"]], ["10", "12"])
+        self.save(action="network", useProxy=False)
+        saved = tomllib.loads(self.path.read_text())
+        self.assertNotIn("INQUIRY_USER_DATA", saved)
+        self.assertNotIn("ENROLLMENT_DATA_API_PARAMS", saved)
+        self.assertEqual(saved["USER_CONFIGS"][1]["cookies"], config["INQUIRY_USER_DATA"]["cookies"])
+        self.assertEqual(saved["INQUIRY"]["account"], "A (2)")
+
+    def test_legacy_duplicate_session_reuses_tables_and_preserves_plans(self):
+        self.create()
+        config, _ = self.settings.read()
+        user = config["USER_CONFIGS"][0]
+        user["tables"][0]["course_ids"] = ["7"]
+        config["INQUIRY_USER_DATA"] = {"profileId": [10, 12], "cookies": user["cookies"]}
+        write_config(self.path, config)
+        view = self.settings.read()[1]
+        self.assertEqual(view["inquiry"]["account"], "A")
+        self.assertEqual(len(view["accounts"]), 1)
+        tables = view["accounts"][0]["tables"]
+        self.assertEqual([t["profileId"] for t in tables], ["10", "11", "12"])
+        self.assertEqual([t["course_ids"] for t in tables], [["7"], [], []])
+
     def test_reject_malformed_or_redirected_config(self):
         for data in [
             {"USER_CONFIGS": {}},
             {"USE_PROXY": "false"},
             {"EAMS_ORIGIN": "http://127.0.0.1:8123"},
             {"INQUIRY_USER_DATA": {"cookies": {"JSESSIONID": 123}}},
+            {"INQUIRY": {}, "INQUIRY_USER_DATA": {}},
+            {"INQUIRY_USER_DATA": {"tables": [{"profileId": 10, "course_ids": [7]}]}},
         ]:
             write_config(self.path, data)
             before = self.path.read_bytes()

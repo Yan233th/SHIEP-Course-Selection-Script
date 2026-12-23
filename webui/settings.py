@@ -1,13 +1,11 @@
 """Read the CLI's TOML, exposing editable fields and write-only credentials to the web UI."""
 
 import re
-import tomllib
 from hashlib import sha256
 from urllib.parse import urlsplit
 
-from config import DEFAULT_ORIGIN
-from config_loader import write_config
-from course_data import profile_ids
+from config import DEFAULT_ORIGIN, DEFAULT_PROJECT_ID, inquiry_settings
+from config_loader import parse_config, write_config
 
 
 class ConfigError(Exception):
@@ -42,96 +40,90 @@ def identifiers(values):
 
 
 def get_user(config, label):
-    if label is None and config.get("INQUIRY_USER_DATA"):
-        return config["INQUIRY_USER_DATA"]
     for user in config.get("USER_CONFIGS", []):
         if user["label"] == label:
             return user
     raise ConfigError("Account not found")
 
 
-def account_view(user, *, inquiry=False):
+def account_view(user):
     require(isinstance(user, dict))
     cookies = user.get("cookies", {})
     require(
         isinstance(cookies, dict) and all(isinstance(v, str) for v in cookies.values()),
         "Cookie values must be strings",
     )
-    label = user.get("label", "Inquiry account" if inquiry else "")
+    label = user.get("label", "")
     require(field(label) == label, "Remove leading or trailing spaces from the account name")
     data = {
         "label": label,
         "configured": all(cookies.get(key) for key in ("JSESSIONID", "SERVERNAME")),
     }
-    if inquiry:
-        data["profiles"] = identifiers(profile_ids(user))
-    else:
-        tables = user.get("tables", [])
-        require(isinstance(tables, list))
-        identifiers([table["profileId"] for table in tables])
-        data["tables"] = [
-            {
-                "profileId": str(table["profileId"]),
-                "name": field(table.get("name", ""), optional=True),
-                "course_ids": identifiers(table.get("course_ids", [])),
-            }
-            for table in tables
-        ]
+    tables = user.get("tables", [])
+    require(isinstance(tables, list))
+    identifiers([table["profileId"] for table in tables])
+    data["tables"] = [
+        {
+            "profileId": str(table["profileId"]),
+            "name": field(table.get("name", ""), optional=True),
+            "course_ids": identifiers(table.get("course_ids", [])),
+        }
+        for table in tables
+    ]
     return data
 
 
 def public_config(config):
     require(isinstance(config.get("USER_CONFIGS", []), list), "USER_CONFIGS must be an array")
     require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")
-    for key in ("proxies", "INQUIRY_USER_DATA", "ENROLLMENT_DATA_API_PARAMS"):
+    for key in ("proxies", "INQUIRY"):
         require(isinstance(config.get(key, {}), dict), f"{key} must be a table")
     accounts = [account_view(u) for u in config.get("USER_CONFIGS", [])]
     require(len({a["label"] for a in accounts}) == len(accounts), "Account names must be unique")
-    inquiry = config.get("INQUIRY_USER_DATA")
-    term = config.get("ENROLLMENT_DATA_API_PARAMS", {})
+    inquiry = inquiry_settings(config)
+    field(inquiry["account"], optional=True)
+    for key in ("projectId", "semesterId"):
+        if inquiry[key]:
+            identifier(inquiry[key])
     return {
         "accounts": accounts,
-        "inquiry": account_view(inquiry, inquiry=True) if inquiry else None,
-        "projectId": str(term.get("projectId", "")),
-        "semesterId": str(term.get("semesterId", "")),
+        "inquiry": inquiry,
         "useProxy": config.get("USE_PROXY", False),
         "hasProxy": bool(config.get("proxies", {}).get("all")),
     }
 
 
-def update_account(config, data, *, inquiry):
+def update_account(config, data):
     previous = data.get("previous")
-    if inquiry:
-        user = config.setdefault("INQUIRY_USER_DATA", {})
-        user["profileId"] = identifiers(data.get("profiles"))
+    users = config.setdefault("USER_CONFIGS", [])
+    if previous is None:
+        user = {}
+        users.append(user)
     else:
-        users = config.setdefault("USER_CONFIGS", [])
-        if previous is None:
-            user = {}
-            users.append(user)
+        user = get_user(config, previous)
+    tables = data.get("tables")
+    require(isinstance(tables, list), "Expected a list of course tables")
+    existing = {str(t["profileId"]): t for t in user.get("tables", [])}
+    updated = []
+    for row in tables:
+        require(isinstance(row, dict))
+        pid = identifier(row.get("profileId"))
+        table = existing.pop(pid, {"profileId": pid, "course_ids": []})
+        name = field(row.get("name", ""), optional=True)
+        if name:
+            table["name"] = name
         else:
-            user = get_user(config, previous)
-        tables = data.get("tables")
-        require(isinstance(tables, list), "Expected a list of course tables")
-        existing = {str(t["profileId"]): t for t in user.get("tables", [])}
-        updated = []
-        for row in tables:
-            require(isinstance(row, dict))
-            pid = identifier(row.get("profileId"))
-            table = existing.pop(pid, {"profileId": pid, "course_ids": []})
-            name = field(row.get("name", ""), optional=True)
-            if name:
-                table["name"] = name
-            else:
-                table.pop("name", None)
-            updated.append(table)
-        require(
-            data.get("confirmRemoval") is True or not any(t.get("course_ids") for t in existing.values()),
-            "Confirm removal of the table and its planned courses",
-        )
-        user["tables"] = updated
+            table.pop("name", None)
+        updated.append(table)
+    require(
+        data.get("confirmRemoval") is True or not any(t.get("course_ids") for t in existing.values()),
+        "Confirm removal of the table and its planned courses",
+    )
+    user["tables"] = updated
 
     user["label"] = field(data.get("label"))
+    if previous is not None and config.get("INQUIRY", {}).get("account") == previous:
+        config["INQUIRY"]["account"] = user["label"]
     cookies = user.setdefault("cookies", {})
     for key in ("JSESSIONID", "SERVERNAME"):
         value = field(data.get(key, ""), optional=True)
@@ -140,11 +132,18 @@ def update_account(config, data, *, inquiry):
             cookies[key] = value
 
 
+def update_inquiry(config, data):
+    account = field(data.get("account"), optional=True)
+    if account:
+        get_user(config, account)
+    inquiry = config.setdefault("INQUIRY", {})
+    inquiry["account"] = account
+    inquiry["projectId"] = identifier(field(data.get("projectId", ""), optional=True) or DEFAULT_PROJECT_ID)
+    semester = field(data.get("semesterId"), optional=not account)
+    inquiry["semesterId"] = identifier(semester) if semester else ""
+
+
 def update_network(config, data):
-    term = config.setdefault("ENROLLMENT_DATA_API_PARAMS", {})
-    for key in ("projectId", "semesterId"):
-        value = field(data.get(key), optional=True)
-        term[key] = identifier(value) if value else ""
     enabled = data.get("useProxy")
     require(type(enabled) is bool)
     proxy = field(data.get("proxy", ""), optional=True)
@@ -172,14 +171,16 @@ def update_network(config, data):
 
 def apply_edit(config, data):
     match data.get("action"):
-        case "account" | "inquiry":
-            update_account(config, data, inquiry=data["action"] == "inquiry")
+        case "account":
+            update_account(config, data)
+        case "inquiry":
+            update_inquiry(config, data)
         case "remove":
             label = field(data.get("label"))
             user = get_user(config, label)
             config["USER_CONFIGS"].remove(user)
-        case "remove-inquiry":
-            config.pop("INQUIRY_USER_DATA", None)
+            if config.get("INQUIRY", {}).get("account") == label:
+                config["INQUIRY"].pop("account")
         case "network":
             update_network(config, data)
         case "plan":
@@ -213,7 +214,7 @@ class Settings:
         if revision is not None and revision != version:
             raise StaleConfig("Settings changed elsewhere. Reload the page and try again")
         try:
-            config = tomllib.loads(raw.decode())
+            config = parse_config(raw)
             require(
                 self.demo or config.get("EAMS_ORIGIN", DEFAULT_ORIGIN) == DEFAULT_ORIGIN,
                 "Live mode requires the university registrar URL",

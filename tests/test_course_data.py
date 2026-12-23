@@ -27,9 +27,9 @@ class CourseDataTests(unittest.TestCase):
         self.assertEqual(counts({}, 1), {"enrolled": None, "limit": None})
 
     def test_profiles(self):
-        self.assertEqual(profile_ids({"profileId": "123"}), ["123"])
-        self.assertEqual(profile_ids({"profileId": [8, 2, "8"]}), ["8", "2"])
-        self.assertEqual(profile_ids({"tables": [{"profileId": 1}]}), ["1"])
+        self.assertEqual(profile_ids({}), [])
+        tables = [{"profileId": pid} for pid in (8, 2, "8")]
+        self.assertEqual(profile_ids({"tables": tables}), ["8", "2"])
 
     def test_login_and_throttle_are_distinct(self):
         for status, text, code in [

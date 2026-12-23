@@ -28,7 +28,7 @@ The server binds to `127.0.0.1`. For an SSH session, forward the port from your 
 
 ## Web workflow
 
-1. **Settings** — Add a selection account and its tables. Each table needs a `profileId` and can have a display name. Enter cookie values, then use **Verify** or **Verify all**. A separate inquiry account is optional.
+1. **Settings** — Add an account, enter its cookies and use **Verify** or **Verify all**. Add tables to browse courses or make a plan. Under **Inquiry**, choose an existing account and enter the semester ID to enable seat counts for everyone.
 2. **Catalog** — Choose an account and one or all tables. Click **Load courses**. Expand a course for its ID, number, category and enrollment. Search by title, instructor, number, ID or category, or use a field such as `no=GE101`, `credits=2` or `id=g1`. **Open seats** shows only courses with known vacancies. **Export CSV** exports all filtered rows across pages.
 3. **Course plan** — Add from the catalog or paste known IDs with **Add by ID**. Use the arrows to order courses within a table. Changes stay in the tab until you save. **Save plan** writes all changed tables across accounts. **Review** preselects the current account and includes all its nonempty tables.
 4. **Enrollment** — Review the checked accounts and use **Check seats** for a fresh count. An unknown count is distinct from a full course. **Start run** opens a final confirmation. If there are pending edits, **Save and submit** saves all of them and runs only the checked accounts.
@@ -44,11 +44,13 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 
 - **Cookies** — Sign in through the university portal. In browser developer tools, find the site cookies in Application or Storage. Copy the values of `JSESSIONID` and `SERVERNAME`. Update them after login expiry. Saved values are kept in plaintext on the server and omitted from the web API. Blank credential fields preserve existing values.
 - **Tables and courses** — Look for `profileId` or `electionProfile.id` in the course table URL or its requests in the Network panel. `course_ids` contains lesson IDs in priority order. A course number and a lesson ID are different fields.
-- **Inquiry** — `INQUIRY_USER_DATA` supports one profile ID or a list. The CLI uses this account for inquiry and counts, falling back to the first selection account. On the web, choose **Use inquiry account** to query its catalog. When a profile differs, select the destination table explicitly.
-- **Counts** — Copy `projectId` and `semesterId` for the current term from the enrollment request in the Network panel. Missing or unavailable counts still allow course lookup.
+- **Inquiry** — Set `[INQUIRY].account` to the unique label of any account in `USER_CONFIGS`. This account can have no tables, empty tables or its own course plan. The web UI keeps the reference in sync when you rename an account. Deleting the referenced account turns seat counts off.
+- **Seat counts** — Copy `semesterId` and check `projectId` (default `"1"`) in the `queryStdCount.action` request in the Network panel. Each lookup covers the whole project and semester. The catalog and plan always belong to the selected account. You can browse courses and submit a plan with seat counts off.
 - **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Demo settings are temporary and the local registrar always connects directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
 Saves replace the TOML file atomically and retain unrelated fields. The TOML writer removes comments and reformats the file. If another tab or the CLI changes the file, refresh before saving or starting a run. Do not commit `config.toml`.
+
+Older files are converted in memory and written in the new format on the next save. The old `INQUIRY_USER_DATA` entry becomes a regular account, reusing an existing login when the cookies match. Its profile IDs become tables with no new planned courses. The old `ENROLLMENT_DATA_API_PARAMS` move into `[INQUIRY]`. If the old file specified only count parameters, its first account remains the source of seat counts.
 
 ## CLI
 
@@ -57,11 +59,11 @@ Run `uv run --frozen main.py` with one command.
 | Command | Action |
 | --- | --- |
 | `--web [--demo] [--port PORT]` | Start the local web server |
-| `--inquire` | Search courses, export CSV or add a result to a table |
+| `--inquire` | Choose an account with tables, search its courses, export CSV or add a result to a table |
 | `--add` | Add known course IDs without a lookup |
 | `--validate` | Check the configured logins |
 | `--check` | Report available, full and unknown counts for saved courses |
-| `--start [--endless]` | Submit all configured selection accounts |
+| `--start [--endless]` | Submit every account with planned courses |
 | `--help` | Show command help |
 
 Use Ctrl+C to exit. The standard mode finishes after definitive results and bounded retries. `--endless` waits for opening and retries full courses. Conflicts, expired sessions and ambiguous submissions need attention. See [session and scheduling behavior](about_access_permissions.md) for details.

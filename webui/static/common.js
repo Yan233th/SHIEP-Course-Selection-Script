@@ -27,28 +27,26 @@ export const tableName = table => table.name || table.profileId;
 export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filter(Boolean))];
 
 export const state = {
-  config: null, account: null, inquiry: false,
+  config: null, account: null,
   catalogs: new Map(), counts: new Map(), edits: new Map(),
   run: null, connected: false, busy: false,
 };
 
 export const running = () => ['running', 'stopping'].includes(state.run?.state);
-export const source = () => state.inquiry ? null : state.account?.label;
-// Saving network settings replaces the config objects while drafts stay in this tab.
+// Saving settings replaces the config objects while drafts stay in this tab.
 export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);
 export const ids = (table, account) => state.edits.get(tableKey(table, account))?.course_ids ?? table.course_ids;
 
 export function coursesFor(account) {
   return account.tables.flatMap(table => ids(table, account).map(id => {
     const profileId = table.profileId;
-    const row = state.catalogs.get(account.label)?.get(profileId)?.get(id)
-      ?? state.catalogs.get(null)?.get(profileId)?.get(id) ?? table.details[id];
+    const row = state.catalogs.get(account.label)?.get(profileId)?.get(id) ?? table.details[id];
     return {label: account.label, profileId, table: tableName(table), id, ...row};
   }));
 }
 
 export function capacity(course) {
-  const {enrolled, limit} = state.counts.get(course.id) ?? course;
+  const {enrolled = null, limit = null} = state.counts.get(course.id) ?? {};
   const left = enrolled == null || limit == null ? null : Math.max(0, limit - enrolled);
   const count = enrolled == null ? (limit == null ? '' : 'Capacity ' + limit)
     : enrolled + (limit == null ? '' : ' of ' + limit) + ' enrolled';

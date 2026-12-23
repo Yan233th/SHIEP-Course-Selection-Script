@@ -2,9 +2,9 @@ import asyncio
 import csv
 from pathlib import Path
 
-from config_loader import add_courses_directly, load_config
+from config_loader import add_courses_directly, choose_catalog_account, load_config
 from course_data import filter_courses
-from eams import EamsError, catalog, inquiry_account
+from eams import EamsError, catalog
 
 
 def export_csv(courses):
@@ -33,9 +33,12 @@ def course_sort_key(course):
 
 async def inquire_course_info():
     config = load_config()
-    print("Fetching course and enrollment data...")
+    user = choose_catalog_account(config)
+    if user is None:
+        return
+    print(f"Fetching courses for {user['label']} and checking seats...")
     try:
-        result = await catalog(config, inquiry_account(config))
+        result = await catalog(config, user)
     except EamsError as exc:
         print(f"Could not fetch course data: {exc}")
         return

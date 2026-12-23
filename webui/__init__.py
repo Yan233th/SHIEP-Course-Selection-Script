@@ -63,7 +63,6 @@ class Interface:
         self.runs = Runs()
         self.titles = {}
         self.revision = None
-        self.term = None
         self.query_lock = asyncio.Lock()
 
     async def demo(self, app):
@@ -83,11 +82,9 @@ class Interface:
             raise web.HTTPConflict(text="A query is in progress. Try again shortly")
 
     def sync_titles(self, view, previous=None):
-        term = view["projectId"], view["semesterId"]
-        if self.revision != (previous or view["revision"]) or self.term != term:
+        if self.revision != (previous or view["revision"]):
             self.titles.clear()
         self.revision = view["revision"]
-        self.term = term
 
     def read(self, revision=None):
         config, view = self.settings.read(revision)
@@ -95,9 +92,7 @@ class Interface:
         return config, view
 
     def title(self, label, profile, course_id):
-        return self.titles.get((label, profile), {}).get(course_id) or self.titles.get(
-            (None, profile), {}
-        ).get(course_id, {})
+        return self.titles.get((label, profile), {}).get(course_id, {})
 
     def config_response(self, view):
         for account in view["accounts"]:
@@ -116,7 +111,7 @@ class Interface:
         data = await body(request)
         self.require_idle()
         view = self.settings.save(data)
-        previous = data["revision"] if data["action"] in ("plan", "network") else None
+        previous = data["revision"] if data["action"] in ("plan", "inquiry", "network") else None
         self.sync_titles(view, previous)
         return self.config_response(view)
 
@@ -132,8 +127,6 @@ class Interface:
                         if "label" in data
                         else [u["label"] for u in config.get("USER_CONFIGS", [])]
                     )
-                    if "label" not in data and config.get("INQUIRY_USER_DATA"):
-                        labels.append(None)
                     users = [get_user(config, label) for label in labels]
                     require(users, "Add an account first")
                     results = await asyncio.gather(*(validate_account(config, user) for user in users))
@@ -141,9 +134,10 @@ class Interface:
                         [{"label": label, **result} for label, result in zip(labels, results)]
                     )
                 case "catalog":
-                    label = data.get("label")
+                    label = field(data.get("label"))
                     user = get_user(config, label)
                     profiles = profile_ids(user)
+                    require(profiles, "Add a course table first")
                     if data.get("profileId") is not None:
                         require(data["profileId"] in profiles, "Course table not found")
                         profiles = [data["profileId"]]

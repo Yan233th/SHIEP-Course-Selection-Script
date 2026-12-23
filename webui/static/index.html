@@ -24,7 +24,6 @@
     <div class="scope">
       <label>Account <select id="account"></select></label>
       <label>Table <select id="profile"></select></label>
-      <label class="check" id="source-option" hidden><input type="checkbox" id="use-inquiry">Use inquiry account</label>
       <div class="buttons">
         <button class="link" id="jump">View plan</button>
         <button id="query">Load courses</button>
@@ -63,6 +62,7 @@
         <div class="summary">
           <span>Total credits <strong id="total">0</strong></span>
           <button class="link" id="check">Refresh seats</button>
+          <a href="#settings" id="setup-seats" hidden>Set up seat counts</a>
         </div>
         <div class="buttons">
           <button class="primary" id="review">Review</button>
@@ -82,6 +82,7 @@
         <div class="buttons push">
           <button class="link" id="last-run" hidden>Last run</button>
           <button id="check-all">Check seats</button>
+          <a href="#settings" id="setup-check" hidden>Set up seat counts</a>
           <button class="primary" id="start">Start run</button>
         </div>
       </div>
@@ -142,35 +143,35 @@
         </div>
       </div>
       <div id="accounts"></div>
-      <p class="empty" id="no-accounts">Add an account and a course table to load courses or add them by ID.</p>
+      <p class="empty" id="no-accounts">Add an account to get started.</p>
       <p id="validation" class="notice" role="status"></p>
     </section>
-    <section aria-labelledby="inquiry-title">
-      <div class="section-head">
-        <h2 id="inquiry-title">Inquiry account</h2><span class="note">Optional</span>
-        <button class="link push" id="add-inquiry">Add</button>
-      </div>
-      <div id="inquiry"></div>
-      <p class="hint" id="no-inquiry">Use a separate account to look up courses and check seats.</p>
-    </section>
-    <section id="network-section" aria-labelledby="network-title">
-      <div class="section-head"><h2 id="network-title">Semester and network</h2></div>
-      <form id="network" autocomplete="off">
+    <div class="settings-sidebar">
+      <form id="inquiry" aria-labelledby="inquiry-title" autocomplete="off">
+        <div class="section-head">
+          <h2 id="inquiry-title">Inquiry</h2>
+          <button class="link push" type="submit" aria-label="Save inquiry settings">Save</button>
+        </div>
+        <label>Account for seat counts<select name="account"></select></label>
         <div class="fields">
-          <label>Project ID<input name="projectId" placeholder="e.g. 1"></label>
-          <label>Semester ID<input name="semesterId" placeholder="For seat counts"></label>
+          <label>Project ID<input name="projectId"></label>
+          <label>Semester ID<input name="semesterId"></label>
+        </div>
+        <p id="inquiry-status" class="notice" role="status"></p>
+      </form>
+      <form id="network" aria-labelledby="network-title" autocomplete="off">
+        <div class="section-head">
+          <h2 id="network-title">Network</h2>
+          <button class="link push" type="submit" aria-label="Save network settings">Save</button>
         </div>
         <label class="check"><input type="checkbox" name="useProxy">Use proxy</label>
         <div id="proxy-field" hidden>
           <label>Proxy address<input name="proxy" type="password" autocomplete="off" aria-describedby="proxy-hint"></label>
           <p class="hint" id="proxy-hint"></p>
         </div>
-        <div class="buttons">
-          <button class="primary" type="submit">Save settings</button>
-          <p id="settings-status" class="notice" role="status"></p>
-        </div>
+        <p id="settings-status" class="notice" role="status"></p>
       </form>
-    </section>
+    </div>
   </main>
 
   <dialog id="account-dialog" aria-labelledby="editor-title">
@@ -189,7 +190,6 @@
         </div>
         <div id="tables"></div>
       </div>
-      <label id="inquiry-profiles" hidden>Table IDs<input name="profiles" placeholder="Use spaces or commas"></label>
       <p id="edit-status" class="notice" role="alert"></p>
       <div class="buttons">
         <button type="button" class="link danger" id="delete-account">Delete account</button>

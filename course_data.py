@@ -118,12 +118,7 @@ def parse_course_json(text: str, container: type):
 
 
 def profile_ids(user: dict) -> list[str]:
-    if "tables" in user:
-        ids = [table.get("profileId") for table in user["tables"]]
-    else:
-        ids = user.get("profileId", [])
-        if not isinstance(ids, list):
-            ids = [ids]
+    ids = (table.get("profileId") for table in user.get("tables", []))
     return list(dict.fromkeys(str(pid) for pid in ids if pid is not None and str(pid)))
 
 

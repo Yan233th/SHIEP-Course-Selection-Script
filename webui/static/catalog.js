@@ -1,5 +1,5 @@
 import {$, api, button, capacity, checkCounts, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
-        running, source, splitIds, state, tableKey, tableName} from './common.js';
+        running, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
 const fields = ['id', 'no', 'name', 'teacher', 'type', 'credits', 'enrolled', 'limit'];
@@ -7,7 +7,6 @@ const profile = $('profile'), account = $('account'), search = $('search');
 let page = 0, visible = [];
 
 function profiles() {
-  if (state.inquiry) return state.config.inquiry.profiles.map(profileId => ({profileId}));
   return state.account?.tables ?? [];
 }
 
@@ -30,7 +29,7 @@ function filteredProfiles() {
 }
 
 function rows() {
-  const catalog = state.catalogs.get(source());
+  const catalog = state.catalogs.get(state.account?.label);
   return filteredProfiles().flatMap(t => [...(catalog?.get(t.profileId)?.values() ?? [])]);
 }
 
@@ -87,7 +86,7 @@ function drawResults(reset = true) {
   const pages = Math.ceil(visible.length / PAGE_SIZE);
   page = Math.max(0, Math.min(page, pages - 1));
   const scope = filteredProfiles();
-  const loaded = scope.filter(t => state.catalogs.get(source())?.has(t.profileId)).length;
+  const loaded = scope.filter(t => state.catalogs.get(state.account.label)?.has(t.profileId)).length;
   const count = all.length === visible.length ? visible.length : visible.length + ' of ' + all.length;
   $('count').textContent = loaded ? meta(count,
     loaded < scope.length ? loaded + ' of ' + scope.length + ' tables loaded' : '') : '';
@@ -109,7 +108,7 @@ function drawResults(reset = true) {
     const {id, name, no, teacher, type, credits, profileId} = course;
     const seats = capacity(course);
     const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
-    const profileName = !profile.value ? tableName(tableFor(profileId) ?? {profileId}) : '';
+    const profileName = !profile.value ? tableName(tableFor(profileId)) : '';
     summary.append(el('span', 'course-name', name || 'Course ID ' + id),
       el('span', 'meta', meta(teacher, profileName, creditLabel(credits))));
     const identifiers = el('p', 'meta identifiers');
@@ -131,12 +130,12 @@ function drawResults(reset = true) {
   syncActions();
 }
 
-function openIds(id = '') {
+function openIds() {
   const tables = state.account.tables;
   const select = $('ids-table');
   select.replaceChildren(...tables.map(t => new Option(meta(state.account.label, tableName(t)), t.profileId)));
   if (tableFor(profile.value)) select.value = profile.value;
-  $('ids').value = id;
+  $('ids').value = '';
   notice('ids-status');
   $('ids-dialog').showModal();
 }
@@ -147,8 +146,8 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     const tables = state.account?.tables ?? [];
     const hasCourses = tables.some(t => ids(t).length);
     $('add-ids').disabled = locked || !tables.length;
-    $('query').disabled = locked || !profiles().length;
-    const hasCatalog = filteredProfiles().some(t => state.catalogs.get(source())?.get(t.profileId)?.size);
+    $('query').disabled = locked || !tables.length;
+    const hasCatalog = filteredProfiles().some(t => state.catalogs.get(state.account.label)?.get(t.profileId)?.size);
     $('check').disabled = locked || !(hasCourses || hasCatalog);
     $('review').textContent = running() ? 'View run' : 'Review';
     $('review').disabled = !running() && (!hasCourses || state.busy);
@@ -157,8 +156,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     $('discard').disabled = locked;
     $('selected').inert = locked;
     account.disabled = state.busy || !state.config.accounts.length;
-    profile.disabled = state.busy || !profiles().length;
-    $('use-inquiry').disabled = state.busy || !state.account;
+    profile.disabled = state.busy || !tables.length;
     syncActions();
   }
 
@@ -229,15 +227,19 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
   }
 
   async function query(selected) {
-    const label = source();
+    const {label} = state.account;
     await task('catalog-status', 'Loading courses…', async () => {
       const profileId = selected.length === 1 ? selected[0].profileId : null;
       const data = await api('catalog', {label, profileId});
       const catalog = state.catalogs.get(label) ?? new Map();
       for (const {profileId} of selected) catalog.delete(profileId);
       for (const [pid, records] of Object.entries(data.tables)) {
-        catalog.set(pid, new Map(records.map(row => [row.id, {...row, profileId: pid}])));
-        for (const {id, enrolled, limit} of records) state.counts.set(id, {enrolled, limit});
+        const courses = new Map();
+        for (const {enrolled, limit, ...course} of records) {
+          courses.set(course.id, {...course, profileId: pid});
+          state.counts.set(course.id, {enrolled, limit});
+        }
+        catalog.set(pid, courses);
       }
       state.catalogs.set(label, catalog);
       redraw();
@@ -247,25 +249,17 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
 
   function loadDemo() {
     if (!state.config.demo || !state.connected || $('courses-page').hidden || state.busy || running()) return;
-    const catalog = state.catalogs.get(source());
+    const catalog = state.catalogs.get(state.account?.label);
     const missing = filteredProfiles().filter(table => !catalog?.has(table.profileId));
     if (missing.length) query(missing);
   }
 
-  function switchScope() {
+  account.onchange = () => {
+    state.account = state.config.accounts[account.selectedIndex];
     populateProfiles();
     notice('catalog-status');
     redraw();
     loadDemo();
-  }
-
-  account.onchange = () => {
-    state.account = state.config.accounts[account.selectedIndex];
-    switchScope();
-  };
-  $('use-inquiry').onchange = () => {
-    state.inquiry = $('use-inquiry').checked;
-    switchScope();
   };
   profile.onchange = () => {
     notice('catalog-status');
@@ -284,11 +278,10 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     if (!event.target.matches('.action')) return;
     const {id, profile} = event.target.dataset;
     const table = tableFor(profile);
-    if (!table) return openIds(id);
     const current = ids(table);
     edit(table, current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
   };
-  $('add-ids').onclick = () => openIds();
+  $('add-ids').onclick = openIds;
   $('ids-form').onsubmit = event => {
     event.preventDefault();
     const table = tableFor($('ids-table').value);
@@ -322,9 +315,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       const accounts = state.config.accounts;
       account.replaceChildren(...accounts.map(u => new Option(u.label, u.label)));
       if (state.account) account.value = state.account.label;
-      else account.add(new Option(state.config.inquiry?.label ?? 'None'));
-      $('source-option').hidden = !state.config.inquiry || !state.account;
-      $('use-inquiry').checked = state.inquiry;
+      else account.add(new Option('None'));
       populateProfiles();
       redraw(false);
     },

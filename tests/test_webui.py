@@ -65,7 +65,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("catalog", status=502, label="A")
 
     async def test_demo_proxy_settings_are_temporary_and_never_proxy_loopback(self):
-        form = dict(action="network", projectId="1", semesterId="demo-term")
+        form = dict(action="network")
         await self.post("config", status=400, **form, useProxy=True)
         await self.post("config", **form, useProxy=True, proxy="http://localhost:9999")
         view = await (await self.client.get("/api/config")).json()
@@ -102,8 +102,6 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post(
             "config",
             action="network",
-            projectId="1",
-            semesterId="demo-term",
             useProxy=True,
             proxy="socks5://127.0.0.1:1080",
         )
@@ -162,7 +160,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result["tables"]["major"][2]["limit"])
         self.assertEqual(result["tables"]["general"][1]["enrolled"], 22)
         await self.post("catalog", status=400, label="林同学", profileId="wrong")
-        await self.post("config", action="network", projectId="1", semesterId="wrong", useProxy=False)
+        await self.post("config", action="inquiry", account="林同学", semesterId="wrong")
         result = await self.post("catalog", label="林同学", profileId="general")
         self.assertEqual(len(result["tables"]["general"]), 6)
         self.assertTrue(result["warnings"])
@@ -170,8 +168,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_catalog_and_check_use_only_the_configured_account_for_counts(self):
         await self.post(
-            "config", action="inquiry", label="Seats", profiles=[], JSESSIONID="expired", SERVERNAME="node"
+            "config", action="account", label="Seats", tables=[], JSESSIONID="expired", SERVERNAME="node"
         )
+        await self.post("config", action="inquiry", account="Seats", semesterId="demo-term")
         result = await self.post("catalog", label="陈同学", profileId="general")
         self.assertEqual(result["tables"]["general"][0]["teacher"], "沈清")
         self.assertIsNone(result["tables"]["general"][0]["enrolled"])
@@ -272,33 +271,55 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stopped["courses"][0]["receipts"], ["full"])
         self.assertEqual(stopped["courses"][0]["status"], "stopped")
 
-    async def test_inquiry_titles_survive_a_reload_without_saving_secrets(self):
-        await self.post(
-            "config",
-            action="inquiry",
-            label="查课",
-            profiles=["general"],
-            JSESSIONID="demo-student",
-            SERVERNAME="demo-node",
-        )
-        await self.post("catalog", label=None)
-        await self.post(
+    async def test_personal_titles_never_cross_accounts_or_depend_on_inquiry(self):
+        await self.post("catalog", status=400, label=None)
+        await self.post("catalog", label="林同学")
+        view = await self.post(
             "config",
             action="plan",
             edits=[{"label": "陈同学", "profileId": "general", "course_ids": ["g2"]}],
         )
+        self.assertEqual(view["accounts"][1]["tables"][0]["details"], {})
+        await self.post("catalog", label="陈同学", profileId="general")
+        await self.post("config", action="inquiry", account="", semesterId="next")
         view = await (await self.client.get("/api/config")).json()
         course = view["accounts"][1]["tables"][0]["details"]["g2"]
         self.assertEqual(course["teacher"], "周遥")
         self.assertEqual(course["no"], "GE101.02")
         self.assertEqual(course["type"], "人文艺术")
         self.assertNotIn("demo-student", json.dumps(view))
+        await self.post("check", status=502)
         await self.post("runs", status=201, labels=["陈同学"])
         async with self.client.get("/api/events") as events:
             result = (await self.event(events, "finished"))["run"]
         self.assertEqual(result["courses"][0]["name"], "建筑与城市阅读")
-        await self.post("config", action="network", projectId="1", semesterId="next", useProxy=False)
-        self.assertFalse(self.config["accounts"][1]["tables"][0]["details"])
+        self.assertEqual(result["courses"][0]["status"], "selected")
+
+    async def test_one_term_request_per_action_with_a_tableless_account(self):
+        await self.post("config", action="account", previous="林同学", label="Seats", tables=[])
+        calls = []
+        request = Registrar.request
+
+        async def record(client, suffix, **options):
+            calls.append((client.user["label"], suffix))
+            return await request(client, suffix, **options)
+
+        with patch.object(Registrar, "request", record):
+            await self.post("catalog", status=400, label="Seats")
+            result = await self.post("catalog", label="陈同学")
+            self.assertEqual(result["tables"]["general"][0]["enrolled"], 34)
+            self.assertEqual(calls, [
+                ("陈同学", ".action"),
+                ("陈同学", "!defaultPage.action"), ("陈同学", "!data.action"),
+                ("陈同学", "!defaultPage.action"), ("陈同学", "!data.action"),
+                ("Seats", "!queryStdCount.action"),
+            ])
+            calls.clear()
+            await self.post("check", ids=["g1", "m1"])
+            self.assertEqual(calls, [("Seats", "!queryStdCount.action")])
+            calls.clear()
+            await self.post("validate")
+            self.assertCountEqual(calls, [("Seats", ".action"), ("陈同学", ".action")])
 
     async def test_long_run_keeps_total_attempts_and_bounds_history(self):
         await self.post(

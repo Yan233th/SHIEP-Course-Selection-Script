@@ -6,6 +6,54 @@ from tempfile import NamedTemporaryFile
 import tomli_w
 
 
+def parse_config(raw: bytes) -> dict:
+    """Upgrade legacy inquiry settings in memory. Only an explicit save writes the file."""
+    config = tomllib.loads(raw.decode())
+    if "INQUIRY_USER_DATA" not in config and "ENROLLMENT_DATA_API_PARAMS" not in config:
+        return config
+    if "INQUIRY" in config:
+        raise ValueError("Cannot combine INQUIRY with legacy inquiry settings")
+    inquiry = config["INQUIRY"] = config.pop("ENROLLMENT_DATA_API_PARAMS", {})
+    legacy = config.pop("INQUIRY_USER_DATA", {})
+    users = config.setdefault("USER_CONFIGS", [])
+    if not isinstance(legacy, dict) or not isinstance(inquiry, dict) or not isinstance(users, list):
+        raise ValueError("Invalid legacy inquiry settings")
+    if not legacy:
+        if users:
+            inquiry["account"] = users[0]["label"]
+        return config
+
+    # A query-only entry must never introduce a new submission on upgrade.
+    if any(table.get("course_ids") for table in legacy.get("tables", [])):
+        raise ValueError("Review planned courses in INQUIRY_USER_DATA before migrating")
+    profiles = legacy.pop("profileId", [])
+    if not isinstance(profiles, list):
+        profiles = [profiles]
+    cookies = legacy.get("cookies", {})
+    user = None
+    if legacy.keys() <= {"label", "cookies"} and cookies.get("JSESSIONID") and cookies.get("SERVERNAME"):
+        user = next((u for u in users if u.get("cookies") == cookies), None)
+    if user is None:
+        user = legacy
+        label = legacy.get("label") or "Inquiry"
+        names = {u["label"] for u in users}
+        name = label
+        suffix = 2
+        while name in names:
+            name = f"{label} ({suffix})"
+            suffix += 1
+        user["label"] = name
+        users.append(user)
+    inquiry["account"] = user["label"]
+    tables = user.setdefault("tables", [])
+    existing = {str(table["profileId"]) for table in tables}
+    for pid in profiles:
+        if str(pid) and str(pid) not in existing:
+            tables.append({"profileId": str(pid), "course_ids": []})
+            existing.add(str(pid))
+    return config
+
+
 def load_config() -> dict:
     """Load config.toml, return empty config on error"""
     config_path = Path("config.toml")
@@ -16,8 +64,7 @@ def load_config() -> dict:
         return _empty_config()
 
     try:
-        with open(config_path, "rb") as f:  # TOML requires binary mode
-            return tomllib.load(f)
+        return parse_config(config_path.read_bytes())
     except tomllib.TOMLDecodeError as e:
         print(f"Error: config.toml is not valid TOML: {e}")
         return _empty_config()
@@ -32,8 +79,7 @@ def _empty_config() -> dict:
         "USE_PROXY": False,
         "proxies": {},
         "USER_CONFIGS": [],
-        "INQUIRY_USER_DATA": {},
-        "ENROLLMENT_DATA_API_PARAMS": {},
+        "INQUIRY": {},
     }
 
 
@@ -79,8 +125,7 @@ def add_course_to_config(label: str, profile_id: str, course_id: str) -> bool:
 
     # Read current config
     try:
-        with open(config_path, "rb") as f:
-            config_data = tomllib.load(f)
+        config_data = parse_config(config_path.read_bytes())
     except Exception as e:
         print(f"Error reading config.toml: {e}")
         return False
@@ -121,6 +166,22 @@ def add_course_to_config(label: str, profile_id: str, course_id: str) -> bool:
         return False
     print(f"✓ Successfully added course {course_id} to user '{label}', table '{profile_id}'")
     return True
+
+
+def choose_catalog_account(config):
+    users = [user for user in config.get("USER_CONFIGS", []) if user.get("tables")]
+    if not users:
+        print("Add an account with at least one table to config.toml.")
+        return None
+    if len(users) == 1:
+        return users[0]
+    for index, user in enumerate(users, 1):
+        print(f"  [{index}] {user['label']}")
+    choice = input("Choose an account to load courses [number]: ").strip()
+    if choice.isdecimal() and 1 <= int(choice) <= len(users):
+        return users[int(choice) - 1]
+    print("Invalid account selection.")
+    return None
 
 
 def list_user_configs() -> list[dict]:
@@ -169,8 +230,7 @@ def create_user_config(label: str, profile_id: str, jsessionid: str, servername:
 
     # Read current config
     try:
-        with open(config_path, "rb") as f:
-            config_data = tomllib.load(f)
+        config_data = parse_config(config_path.read_bytes())
     except Exception as e:
         print(f"Error reading config.toml: {e}")
         return False
@@ -256,13 +316,7 @@ def add_courses_directly(allowed_ids: set[str] | None = None):
                 return
 
             # Check if user already exists
-            config_path = Path("config.toml")
-            if config_path.exists():
-                with open(config_path, "rb") as f:
-                    config_data = tomllib.load(f)
-                user_exists = any(u.get("label") == label for u in config_data.get("USER_CONFIGS", []))
-            else:
-                user_exists = False
+            user_exists = any(u["label"] == label for u in users)
 
             profile_id = input("Enter profileId: ").strip()
             if not profile_id:

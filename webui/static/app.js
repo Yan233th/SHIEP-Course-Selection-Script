@@ -29,27 +29,35 @@ async function task(status, title, work) {
 }
 
 function update(config, action, preferred) {
-  const sameTerm = action === 'network' && config.projectId === state.config.projectId &&
-    config.semesterId === state.config.semesterId;
+  const before = state.config?.inquiry;
+  const {account, projectId, semesterId} = config.inquiry;
   state.config = config;
   state.account = config.accounts.find(a => a.label === preferred)
     ?? config.accounts.find(a => a.tables.length) ?? config.accounts[0] ?? null;
-  state.inquiry = !!config.inquiry && (!state.account || state.inquiry);
   if (action === 'plan') state.edits.clear();
-  if (action !== 'plan' && !sameTerm) {
+  if (!action || action === 'account' || action === 'remove') {
     state.catalogs.clear();
-    state.counts.clear();
     notice('catalog-status');
   }
+  if (!before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
+      (action === 'account' && account === preferred)) {
+    state.counts.clear();
+    $('available').checked = false;
+    notice('catalog-status');
+  }
+  const enabled = !!(account && semesterId);
+  $('check').hidden = $('check-all').hidden = !enabled;
+  $('setup-seats').hidden = $('setup-check').hidden = enabled;
+  $('available').disabled = !enabled;
   $('environment').textContent = config.demo ? 'Local demo' :
-    'University registrar' + (config.semesterId ? ' · Semester ' + config.semesterId : '');
+    'University registrar' + (enabled ? ' · Semester ' + semesterId : '');
   settings.render(action);
   catalog.render();
   sync();
 }
 
 async function save(data) {
-  if (state.edits.size && !['plan', 'network'].includes(data.action)) {
+  if (state.edits.size && !['plan', 'inquiry', 'network'].includes(data.action)) {
     throw new Error('Save or discard changes to your plan before editing accounts.');
   }
   const config = await api('config', data);
@@ -96,7 +104,7 @@ const board = initBoard({
 function route() {
   const section = location.hash.slice(1);
   const page = ['settings', 'run', 'courses'].includes(section) ? section :
-    state.config.accounts.length || state.config.inquiry ? 'courses' : 'settings';
+    state.config.accounts.length ? 'courses' : 'settings';
   for (const link of document.querySelectorAll('nav a')) {
     const name = link.hash.slice(1);
     $(name + '-page').hidden = name !== page;

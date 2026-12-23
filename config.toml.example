@@ -5,7 +5,7 @@ USE_PROXY = false  # Set to true to enable SOCKS5 proxy globally
 all = "socks5://127.0.0.1:1080"
 
 # ============================================================
-# User Selection Configurations
+# Accounts. Tables and planned courses are optional.
 # ============================================================
 
 # -------------------- User: Alice --------------------
@@ -47,21 +47,10 @@ JSESSIONID = "BOB_SESSION_ID_HERE"
 SERVERNAME = "c2"
 
 # ============================================================
-# Optional inquiry account. The CLI falls back to the first selection account.
+# Seat counts for all accounts. Omit this section to skip seat checks.
 # ============================================================
 
-[INQUIRY_USER_DATA]
-label = "DefaultInquiryUser"
-profileId = ["114", "514", "1919", "810"]
-
-[INQUIRY_USER_DATA.cookies]
-JSESSIONID = "YOUR_INQUIRY_JSESSIONID_HERE"
-SERVERNAME = "YOUR_INQUIRY_SERVERNAME_HERE"
-
-# ============================================================
-# API Parameters
-# ============================================================
-
-[ENROLLMENT_DATA_API_PARAMS]
-projectId = "1"
+[INQUIRY]
+account = "User_Alice"  # Any existing account, even one without tables
+projectId = "1"  # Default
 semesterId = "114514"

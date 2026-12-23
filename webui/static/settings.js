@@ -1,8 +1,25 @@
-import {$, api, button, countLabel, el, meta, notice, running, splitIds, state} from './common.js';
+import {$, api, button, countLabel, el, meta, notice, running, state} from './common.js';
 
-const form = $('editor'), dialog = $('account-dialog'), network = $('network');
+const form = $('editor'), dialog = $('account-dialog'), inquiry = $('inquiry'), network = $('network');
 const checks = new Map();
-let editing, inquiry;
+let editing;
+
+function fillInquiry(reset) {
+  const {accounts, inquiry: saved} = state.config;
+  const {account, projectId, semesterId} = inquiry.elements;
+  const selected = account.value;
+  account.replaceChildren(new Option('Off', ''), ...accounts.map(u => new Option(u.label, u.label)));
+  if (saved.account && !accounts.some(u => u.label === saved.account)) {
+    account.add(new Option(saved.account + ' (not found)', saved.account));
+  }
+  account.value = reset || (selected && !accounts.some(u => u.label === selected)) ? saved.account : selected;
+  if (reset) {
+    projectId.value = saved.projectId;
+    semesterId.value = saved.semesterId;
+  }
+  semesterId.required = !!account.value;
+  notice('inquiry-status');
+}
 
 function showProxy() {
   const {useProxy, proxy} = network.elements;
@@ -12,8 +29,6 @@ function showProxy() {
 
 function fillNetwork() {
   const config = state.config;
-  network.elements.projectId.value = config.projectId;
-  network.elements.semesterId.value = config.semesterId;
   network.elements.useProxy.checked = config.useProxy;
   network.elements.proxy.value = '';
   network.elements.proxy.placeholder = config.hasProxy ? 'Leave blank to keep' : 'socks5://127.0.0.1:1080';
@@ -38,17 +53,13 @@ function appendTable(table) {
   return pid;
 }
 
-function openEditor(account, isInquiry) {
+function openEditor(account) {
   editing = account;
-  inquiry = isInquiry;
   form.reset();
   notice('edit-status');
-  $('editor-title').textContent = (editing ? 'Edit ' : 'Add ') + (inquiry ? 'inquiry account' : 'account');
-  form.elements.label.value = account?.label ?? (inquiry ? 'Inquiry account' : '');
+  $('editor-title').textContent = editing ? 'Edit account' : 'Add account';
+  form.elements.label.value = account?.label ?? '';
   $('delete-account').hidden = !editing;
-  $('editor-tables').hidden = inquiry;
-  $('inquiry-profiles').hidden = !inquiry;
-  form.elements.profiles.value = account?.profiles?.join(' ') ?? '';
   $('tables').replaceChildren();
   for (const table of account?.tables ?? []) appendTable(table);
   for (const key of ['JSESSIONID', 'SERVERNAME']) {
@@ -62,16 +73,14 @@ function openEditor(account, isInquiry) {
 
 export function initSettings({task, save, savePlan}) {
   function renderAccounts() {
-    const {accounts, inquiry} = state.config;
-    $('accounts').replaceChildren(...accounts.map(user => accountRow(user, false)));
-    $('inquiry').replaceChildren(...(inquiry ? [accountRow(inquiry, true)] : []));
-    $('add-inquiry').hidden = $('no-inquiry').hidden = !!inquiry;
+    const {accounts} = state.config;
+    $('accounts').replaceChildren(...accounts.map(accountRow));
     $('no-accounts').hidden = !!accounts.length;
   }
 
-  function accountRow(user, isInquiry) {
-    const label = isInquiry ? null : user.label;
-    const descriptions = isInquiry ? user.profiles : user.tables.map(t =>
+  function accountRow(user) {
+    const {label} = user;
+    const descriptions = user.tables.map(t =>
       t.name ? t.name + ' (' + t.profileId + ')' : t.profileId);
     const row = el('div', 'account-row');
     const info = el('div'), actions = el('div', 'buttons');
@@ -82,7 +91,7 @@ export function initSettings({task, save, savePlan}) {
     if (result) status.dataset.level = result.status === 'valid' ? 'success' : 'error';
     actions.append(
       button('Verify', 'Verify ' + user.label, () => validate({label})),
-      button('Edit', 'Edit ' + user.label, () => editAccount(user.label, isInquiry)),
+      button('Edit', 'Edit ' + user.label, () => editAccount(user.label)),
     );
     row.append(info, status, actions);
     return row;
@@ -104,7 +113,7 @@ export function initSettings({task, save, savePlan}) {
     for (const node of document.querySelectorAll('#settings-page button, #editor button:not([data-close])')) {
       node.disabled = locked;
     }
-    $('validate-all').disabled = locked || (!state.config.accounts.length && !state.config.inquiry);
+    $('validate-all').disabled = locked || !state.config.accounts.length;
     $('save-pending').hidden = !state.edits.size || running();
     $('config-hint').textContent = running() ? 'You can edit settings when the run ends.'
       : state.edits.size ? 'Save your plan before editing accounts.'
@@ -116,7 +125,7 @@ export function initSettings({task, save, savePlan}) {
     task('edit-status', 'Saving…', async () => {
       await save(data);
       dialog.close();
-      notice('validation', data.action.startsWith('remove') ? 'Account deleted' : 'Account saved');
+      notice('validation', data.action === 'remove' ? 'Account deleted' : 'Account saved');
     });
   }
 
@@ -127,36 +136,34 @@ export function initSettings({task, save, savePlan}) {
     });
   }
 
-  async function editAccount(label, isInquiry) {
+  async function editAccount(label) {
     if (state.edits.size) {
       if (!confirm('Save plan changes for all accounts before editing this account?')) return;
       await savePending();
       if (state.edits.size) return;
     }
-    const account = isInquiry ? state.config.inquiry : state.config.accounts.find(user => user.label === label);
-    openEditor(account, isInquiry);
+    openEditor(state.config.accounts.find(user => user.label === label));
   }
 
   $('validate-all').onclick = () => validate({});
   $('save-pending').onclick = savePending;
-  $('add-account').onclick = () => editAccount(null, false);
-  $('add-inquiry').onclick = () => editAccount(null, true);
+  $('add-account').onclick = () => editAccount();
   $('add-table').onclick = () => appendTable().focus();
   $('editor-tables').onclick = event => {
     if (event.target.matches('button')) dialog.closedBy = 'closerequest';
   };
   $('delete-account').onclick = () => {
-    if (confirm('Delete “' + editing.label + '”' + (inquiry ? '?' : ' and its course plan?'))) {
-      writeAccount({action: inquiry ? 'remove-inquiry' : 'remove', label: editing.label});
+    const warning = editing.label === state.config.inquiry.account ? ' This will turn off seat counts.' : '';
+    if (confirm('Delete “' + editing.label + '” and its course plan?' + warning)) {
+      writeAccount({action: 'remove', label: editing.label});
     }
   };
   dialog.onclose = () => form.reset();
   form.onsubmit = event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
-    data.action = inquiry ? 'inquiry' : 'account';
+    data.action = 'account';
     data.previous = editing?.label;
-    data.profiles = splitIds(data.profiles);
     data.tables = Array.from($('tables').children, row => ({
       profileId: row.children[0].value.trim(), name: row.children[1].value.trim(),
     }));
@@ -168,6 +175,19 @@ export function initSettings({task, save, savePlan}) {
       data.confirmRemoval = true;
     }
     writeAccount(data);
+  };
+
+  inquiry.elements.account.onchange = () => {
+    inquiry.elements.semesterId.required = !!inquiry.elements.account.value;
+  };
+  inquiry.oninput = () => notice('inquiry-status');
+  inquiry.onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(inquiry));
+    task('inquiry-status', 'Saving…', async () => {
+      await save({action: 'inquiry', ...data});
+      notice('inquiry-status', data.account ? 'Inquiry settings saved' : 'Seat counts are off');
+    });
   };
 
   network.elements.useProxy.onchange = showProxy;
@@ -187,7 +207,10 @@ export function initSettings({task, save, savePlan}) {
     sync,
     render(action) {
       if (!action || action === 'network') fillNetwork();
-      if (action !== 'plan') {
+      if (!action || action === 'inquiry' || action === 'account' || action === 'remove') {
+        fillInquiry(!action || action === 'inquiry');
+      }
+      if (action !== 'plan' && action !== 'inquiry') {
         checks.clear();
         notice('validation');
         renderAccounts();

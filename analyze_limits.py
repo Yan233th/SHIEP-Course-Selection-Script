@@ -1,43 +1,43 @@
 import asyncio
 import aiohttp
 from aiohttp_socks import ProxyConnector
-from config_loader import load_config
+from config_loader import choose_catalog_account, load_config
 from config import eams_origin, request_headers
 
 config = load_config()
-INQUIRY_USER_DATA = config.get("INQUIRY_USER_DATA", {})
 USE_PROXY = config.get("USE_PROXY", False)
 proxies = config.get("proxies", {})
 origin = eams_origin(config)
 elect_url = f"{origin}/eams/stdElectCourse"
 headers = request_headers(origin)
 
-# URLs & Configuration
-PID = INQUIRY_USER_DATA.get("profileId")[0] if isinstance(INQUIRY_USER_DATA.get("profileId"), list) else INQUIRY_USER_DATA.get("profileId")
-URLS = {
-    "ENTRY": f"{elect_url}.action",
-    "DEFAULT": f"{elect_url}!defaultPage.action?electionProfile.id={PID}",
-    "DATA": f"{elect_url}!data.action?profileId={PID}",
-}
-
 
 async def hit(session, url):
     """Single request, returns whether rate-limited"""
     try:
-        async with session.get(url, headers=headers, cookies=INQUIRY_USER_DATA["cookies"], timeout=5) as resp:
+        async with session.get(url, headers=headers, timeout=5) as resp:
             return "过快" in await resp.text() or resp.status == 503
     except Exception:
         return True
 
 
 async def main():
+    user = choose_catalog_account(config)
+    if user is None:
+        return
+    pid = user["tables"][0]["profileId"]
+    urls = {
+        "ENTRY": f"{elect_url}.action",
+        "DEFAULT": f"{elect_url}!defaultPage.action?electionProfile.id={pid}",
+        "DATA": f"{elect_url}!data.action?profileId={pid}",
+    }
     connector = ProxyConnector.from_url(proxies.get("all")) if USE_PROXY and proxies.get("all") else None
-    async with aiohttp.ClientSession(connector=connector) as session:
-        print(f"Testing ProfileID: {PID}\n")
+    async with aiohttp.ClientSession(connector=connector, cookies=user["cookies"]) as session:
+        print(f"Testing ProfileID: {pid}\n")
 
         # --- Phase 1: Baselines ---
         baselines = {}
-        for key, url in URLS.items():
+        for key, url in urls.items():
             print(f"[Phase 1] Establishing baseline for {key}...")
             count = 0
             while count < 30:
@@ -59,7 +59,7 @@ async def main():
             print(f"  Cycle {current_cycle:02d}: ", end="", flush=True)
 
             # Request each in this group sequentially
-            for key, url in URLS.items():
+            for key, url in urls.items():
                 if await hit(session, url):
                     cycle_failed_at = key
                     break

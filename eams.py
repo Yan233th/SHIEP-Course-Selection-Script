@@ -9,7 +9,7 @@ from http.cookies import CookieError
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
 
-from config import DEFAULT_ORIGIN, eams_origin, request_headers
+from config import DEFAULT_ORIGIN, eams_origin, inquiry_settings, request_headers
 from course_data import course_info, parse_course_json, profile_ids
 
 ACCOUNT_GAP = 0.2
@@ -166,10 +166,8 @@ class Registrar:
         except (ValueError, RecursionError) as exc:
             raise EamsError("invalid", "Could not read the course catalog") from exc
 
-    async def enrollments(self):
-        params = self.config.get("ENROLLMENT_DATA_API_PARAMS", {})
-        if not all(params.get(key) for key in ("projectId", "semesterId")):
-            raise EamsError("missing", "Enter the project and semester IDs to check seats")
+    async def enrollments(self, project_id, semester_id):
+        params = {"projectId": project_id, "semesterId": semester_id}
         text = await self.request("!queryStdCount.action", params=params, timeout=10)
         try:
             return parse_course_json(text, dict)
@@ -177,20 +175,19 @@ class Registrar:
             raise EamsError("invalid", "Invalid enrollment counts. Check the semester settings") from exc
 
 
-def inquiry_account(config):
-    user = config.get("INQUIRY_USER_DATA")
-    if user:
-        return user
-    return next(iter(config.get("USER_CONFIGS", [])), {})
-
-
 async def fetch_enrollments(config, client=None):
     """Fetch the entire term once, reusing the catalog session when it belongs to this account."""
-    user = inquiry_account(config)
+    settings = inquiry_settings(config)
+    label = settings["account"]
+    if not label or not settings["semesterId"]:
+        raise EamsError("missing", "Choose an account and enter a semester ID in Inquiry")
+    user = next((u for u in config.get("USER_CONFIGS", []) if u.get("label") == label), None)
+    if user is None:
+        raise EamsError("missing", "Inquiry account not found. Check your settings")
     if client is not None and client.user is user:
-        return await client.enrollments()
+        return await client.enrollments(settings["projectId"], settings["semesterId"])
     async with Registrar(config, user) as inquiry:
-        return await inquiry.enrollments()
+        return await inquiry.enrollments(settings["projectId"], settings["semesterId"])
 
 
 async def validate_account(config, user):
@@ -224,11 +221,12 @@ async def catalog(config, user, profiles=None):
                 warnings.append(f"Table {profile} · {exc}")
         if not tables:
             raise EamsError("invalid", " / ".join(warnings))
-        try:
-            enrollments = await fetch_enrollments(config, client)
-        except EamsError as exc:
-            warnings.append(f"Seat counts unavailable · {exc}")
-            enrollments = {}
+        enrollments = {}
+        if config.get("INQUIRY", {}).get("account"):
+            try:
+                enrollments = await fetch_enrollments(config, client)
+            except EamsError as exc:
+                warnings.append(f"Seat counts unavailable · {exc}")
     return {
         "tables": {pid: [course_info(row, enrollments) for row in rows] for pid, rows in tables.items()},
         "warnings": warnings,
