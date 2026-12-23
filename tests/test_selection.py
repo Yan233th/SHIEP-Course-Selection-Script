@@ -59,6 +59,13 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.select.assert_not_awaited()
         self.assertEqual([c.status for c in run.courses], ["expired"] * 3)
 
+    async def test_accounts_without_courses_never_open_a_session(self):
+        users = [dict(account("A"), tables=[]), dict(account("B"), tables=[{"profileId": 9}]), account("C")]
+        run = Selection({}, users)
+        await run.run(lambda item: None)
+        self.enter.assert_awaited_once()
+        self.assertEqual([c.label for c in run.courses], ["C"] * 3)
+
     async def test_table_isolation(self):
         run = Selection({}, [account()])
         self.activate.side_effect = [EamsError("closed", "closed"), None]

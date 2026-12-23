@@ -57,6 +57,20 @@ class SettingsTests(unittest.TestCase):
             self.settings.save({"revision": old["revision"], "action": "remove", "label": "A"})
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_tables_are_optional_but_removing_plans_requires_confirmation(self):
+        view = self.save(action="account", label="A", tables=[])
+        self.assertEqual(view["accounts"][0]["tables"], [])
+        edit = dict(action="account", previous="A", label="A")
+        self.save(**edit, tables=[{"profileId": "10"}])
+        self.save(action="plan", edits=[{"label": "A", "profileId": "10", "course_ids": ["x"]}])
+        before = self.path.read_bytes()
+        for data in ({}, {"tables": []}):
+            with self.assertRaises(ConfigError):
+                self.save(**edit, **data)
+            self.assertEqual(self.path.read_bytes(), before)
+        view = self.save(**edit, tables=[], confirmRemoval=True)
+        self.assertEqual(view["accounts"][0]["tables"], [])
+
     def test_invalid_file_and_failed_replace(self):
         self.path.write_text("this is invalid TOML")
         with self.assertRaises(ConfigError):

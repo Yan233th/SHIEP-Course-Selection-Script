@@ -50,10 +50,7 @@ function openEditor(account, isInquiry) {
   $('inquiry-profiles').hidden = !inquiry;
   form.elements.profiles.value = account?.profiles?.join(' ') ?? '';
   $('tables').replaceChildren();
-  if (!inquiry) {
-    for (const table of account?.tables ?? []) appendTable(table);
-    if (!$('tables').childElementCount) appendTable();
-  }
+  for (const table of account?.tables ?? []) appendTable(table);
   for (const key of ['JSESSIONID', 'SERVERNAME']) {
     form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : 'Cookie value';
   }

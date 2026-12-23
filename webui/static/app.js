@@ -32,7 +32,8 @@ function update(config, action, preferred) {
   const sameTerm = action === 'network' && config.projectId === state.config.projectId &&
     config.semesterId === state.config.semesterId;
   state.config = config;
-  state.account = config.accounts.find(a => a.label === preferred) ?? config.accounts[0] ?? null;
+  state.account = config.accounts.find(a => a.label === preferred)
+    ?? config.accounts.find(a => a.tables.length) ?? config.accounts[0] ?? null;
   state.inquiry = !!config.inquiry && (!state.account || state.inquiry);
   if (action === 'plan') state.edits.clear();
   if (action !== 'plan' && !sameTerm) {

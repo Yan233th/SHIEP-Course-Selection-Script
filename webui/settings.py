@@ -112,7 +112,7 @@ def update_account(config, data, *, inquiry):
         else:
             user = get_user(config, previous)
         tables = data.get("tables")
-        require(isinstance(tables, list) and tables, "Add at least one course table")
+        require(isinstance(tables, list), "Expected a list of course tables")
         existing = {str(t["profileId"]): t for t in user.get("tables", [])}
         updated = []
         for row in tables:

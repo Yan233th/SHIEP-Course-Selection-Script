@@ -97,7 +97,7 @@ function drawResults(reset = true) {
   if (!profiles().length) {
     const link = el('a', '', 'Settings');
     link.href = '#settings';
-    empty.append('Add an account and a course table in ', link, '.');
+    empty.append(state.account ? 'Add a table for this account in ' : 'Add an account and a course table in ', link, '.');
   } else if (!loaded) {
     empty.textContent = 'Choose “Load courses” to browse the catalog, or add courses by ID.';
   } else if (!visible.length) {
@@ -213,8 +213,9 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     $('selected-count').textContent = courses.length;
     $('jump').textContent = courses.length ? 'View plan (' + courses.length + ')' : 'View plan';
     $('selection-empty').hidden = courses.length > 0;
-    $('selection-empty').textContent = state.account
-      ? 'Add courses from the catalog or enter their IDs.' : 'Add an account first.';
+    $('selection-empty').textContent = !state.account ? 'Add an account first.'
+      : !state.account.tables.length ? 'This account has no tables.'
+      : 'Add courses from the catalog or enter their IDs.';
     $('total').textContent = unknown ? '—' : Number(credits.toFixed(2));
     $('total').title = unknown ? 'Credits unavailable for ' + countLabel(unknown, 'course') : '';
     const dirty = state.edits.size;
