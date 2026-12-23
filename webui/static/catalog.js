@@ -302,7 +302,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
   };
   $('check').onclick = () => task('catalog-status', 'Refreshing seat counts…', async () => {
     const selected = state.account ? coursesFor(state.account) : [];
-    await checkCounts([...rows(), ...selected], {label: source()});
+    await checkCounts([...rows(), ...selected]);
     redraw(false);
     notice('catalog-status', 'Seat counts updated');
   });

@@ -9,7 +9,7 @@ from aiohttp import web
 
 from config_loader import write_config
 from course_data import counts, profile_ids
-from eams import EamsError, Registrar, catalog, inquiry_account, validate_account
+from eams import EamsError, catalog, fetch_enrollments, validate_account
 from webui.runs import Runs
 from webui.settings import ConfigError, Settings, StaleConfig, field, get_user, identifiers, require
 
@@ -155,7 +155,6 @@ class Interface:
                         }
                     return web.json_response(result)
                 case "check":
-                    user = get_user(config, data["label"]) if "label" in data else inquiry_account(config)
                     ids = (
                         identifiers(data["ids"])
                         if "ids" in data
@@ -167,8 +166,7 @@ class Interface:
                         }
                     )
                     require(ids, "Add courses to your plan first")
-                    async with Registrar(config, user) as client:
-                        enrollments = await client.enrollments()
+                    enrollments = await fetch_enrollments(config)
                     return web.json_response({cid: counts(enrollments, cid) for cid in ids})
 
     async def start(self, request):

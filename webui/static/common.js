@@ -71,8 +71,8 @@ export async function api(path, data) {
   return response.json();
 }
 
-export async function checkCounts(courses, options = {}) {
+export async function checkCounts(courses) {
   const ids = [...new Set(courses.map(row => row.id))];
-  const data = await api('check', {ids, ...options});
+  const data = await api('check', {ids});
   for (const [id, values] of Object.entries(data)) state.counts.set(id, values);
 }

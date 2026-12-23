@@ -184,6 +184,15 @@ def inquiry_account(config):
     return next(iter(config.get("USER_CONFIGS", [])), {})
 
 
+async def fetch_enrollments(config, client=None):
+    """Fetch the entire term once, reusing the catalog session when it belongs to this account."""
+    user = inquiry_account(config)
+    if client is not None and client.user is user:
+        return await client.enrollments()
+    async with Registrar(config, user) as inquiry:
+        return await inquiry.enrollments()
+
+
 async def validate_account(config, user):
     try:
         async with Registrar(config, user) as client:
@@ -216,7 +225,7 @@ async def catalog(config, user, profiles=None):
         if not tables:
             raise EamsError("invalid", " / ".join(warnings))
         try:
-            enrollments = await client.enrollments()
+            enrollments = await fetch_enrollments(config, client)
         except EamsError as exc:
             warnings.append(f"Seat counts unavailable · {exc}")
             enrollments = {}

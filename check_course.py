@@ -1,14 +1,13 @@
 from config_loader import load_config
 from course_data import counts
-from eams import EamsError, Registrar, inquiry_account
+from eams import EamsError, fetch_enrollments
 
 
 async def check_course():
     config = load_config()
     print("Fetching enrollment data...")
     try:
-        async with Registrar(config, inquiry_account(config)) as client:
-            enrollments = await client.enrollments()
+        enrollments = await fetch_enrollments(config)
     except EamsError as exc:
         print(f"Could not fetch enrollment data: {exc}")
         return

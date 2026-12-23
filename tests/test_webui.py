@@ -168,6 +168,17 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["warnings"])
         self.assertIsNone(result["tables"]["general"][0]["enrolled"])
 
+    async def test_catalog_and_check_use_only_the_configured_account_for_counts(self):
+        await self.post(
+            "config", action="inquiry", label="Seats", profiles=[], JSESSIONID="expired", SERVERNAME="node"
+        )
+        result = await self.post("catalog", label="陈同学", profileId="general")
+        self.assertEqual(result["tables"]["general"][0]["teacher"], "沈清")
+        self.assertIsNone(result["tables"]["general"][0]["enrolled"])
+        self.assertIn("Session expired", result["warnings"][0])
+        error = await self.post("check", status=502, label="陈同学", ids=["g1"])
+        self.assertIn("Session expired", error)
+
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
         await self.post("catalog", label="林同学")
         await self.post(

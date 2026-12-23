@@ -371,7 +371,7 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   $('check-all').onclick = () => task('check-status', 'Checking seats…', async () => {
     $('availability').hidden = true;
     const courses = chosen();
-    await checkCounts(courses, {label: state.config.inquiry ? null : courses[0].label});
+    await checkCounts(courses);
     plans.forEach(paint);
     showCheck();
     refreshCounts();
