@@ -120,7 +120,9 @@ function drawResults(reset = true) {
     action.dataset.id = id;
     action.dataset.profile = profileId;
     action.dataset.description = meta(name, teacher, 'Course ID ' + id);
-    row.append(info, el('span', seats.left ? 'seats' : 'seats full', seats.text), action);
+    row.append(info);
+    if (seats.text) row.append(el('span', seats.left ? 'seats' : 'seats full', seats.text));
+    row.append(action);
     return row;
   }));
   $('pagination').hidden = pages <= 1;

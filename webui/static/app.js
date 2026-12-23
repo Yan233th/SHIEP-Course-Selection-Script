@@ -1,4 +1,4 @@
-import {$, api, notice, running, state} from './common.js';
+import {$, api, hasInquiry, notice, running, state} from './common.js';
 import {initCatalog} from './catalog.js';
 import {initSettings} from './settings.js';
 import {initBoard} from './board.js';
@@ -45,10 +45,9 @@ function update(config, action, preferred) {
     $('available').checked = false;
     notice('catalog-status');
   }
-  const enabled = !!(account && semesterId);
-  $('check').hidden = $('check-all').hidden = !enabled;
+  const enabled = hasInquiry();
+  $('check').hidden = $('check-all').hidden = $('seat-filter').hidden = !enabled;
   $('setup-seats').hidden = $('setup-check').hidden = enabled;
-  $('available').disabled = !enabled;
   $('environment').textContent = config.demo ? 'Local demo' :
     'University registrar' + (enabled ? ' · Semester ' + semesterId : '');
   settings.render(action);

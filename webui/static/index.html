@@ -34,7 +34,8 @@
           <input id="search" type="search" placeholder="Search courses" aria-label="Search courses"
                  title="Search by title, instructor, number, ID or category. Try credits=2 or no=GE101.">
         </label>
-        <label class="check"><input id="available" type="checkbox">Open seats</label>
+        <label class="check" id="seat-filter"><input id="available" type="checkbox">Open seats</label>
+        <a href="#settings" id="setup-seats" hidden>Set up seat counts</a>
       </div>
     </div>
     <p id="catalog-status" class="notice" role="status"></p>
@@ -62,7 +63,6 @@
         <div class="summary">
           <span>Total credits <strong id="total">0</strong></span>
           <button class="link" id="check">Refresh seats</button>
-          <a href="#settings" id="setup-seats" hidden>Set up seat counts</a>
         </div>
         <div class="buttons">
           <button class="primary" id="review">Review</button>

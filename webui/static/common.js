@@ -33,6 +33,7 @@ export const state = {
 };
 
 export const running = () => ['running', 'stopping'].includes(state.run?.state);
+export const hasInquiry = () => !!(state.config.inquiry.account && state.config.inquiry.semesterId);
 // Saving settings replaces the config objects while drafts stay in this tab.
 export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);
 export const ids = (table, account) => state.edits.get(tableKey(table, account))?.course_ids ?? table.course_ids;
@@ -52,7 +53,7 @@ export function capacity(course) {
     : enrolled + (limit == null ? '' : ' of ' + limit) + ' enrolled';
   return {
     left, enrolled, limit, count,
-    text: left === null ? 'Unknown' : left ? left + ' left' : 'Full',
+    text: !hasInquiry() ? '' : left === null ? 'Unknown' : left ? left + ' left' : 'Full',
   };
 }
 
