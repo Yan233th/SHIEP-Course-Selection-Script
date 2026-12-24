@@ -4,11 +4,10 @@ import {$, activeChoice, api, capacity, choicesFor, countLabel, coursesFor, cred
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
-  selected: 'success', already: 'success', recorded: 'success', unknown: 'unknown',
+  selected: 'success', already: 'success', unknown: 'unknown',
 };
 const outcomes = {
-  full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', recorded: 'Previously enrolled',
-  expired: 'Session expired', conflict: 'Course conflict',
+  full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', expired: 'Session expired', conflict: 'Course conflict',
   unavailable: 'Registrar unavailable', limited: 'Rate limited', unknown: 'Unconfirmed', closed: 'Enrollment closed',
   rejected: 'Declined', error: 'Request failed', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
@@ -18,7 +17,7 @@ const selected = new Set();
 const cells = new WeakMap();
 const summaries = [];
 const anchored = 'popoverTargetElement' in HTMLButtonElement.prototype && CSS.supports('position-area: top');
-let plans = [], preview = false, recordsReady = false, logLimit;
+let plans = [], preview = false, logLimit;
 
 function attemptCount({status, attempts}) {
   if (status === 'sending') return 'Attempt ' + attempts;
@@ -70,14 +69,6 @@ function runResult(item) {
 
 function detailResult(item) {
   if (item.status) return runResult(item);
-  if (item.hold) {
-    const reason = item.hold === 'unknown' ? 'Earlier submission unconfirmed' : 'Enrolled in an earlier run';
-    const line = detailLine(reason, '', 'detail-result current');
-    const clear = el('button', 'link', 'Clear record');
-    clear.dataset.clear = plans.indexOf(item);
-    line.append(clear);
-    return line;
-  }
   const {left, count} = capacity(activeChoice(item));
   const seats = left === null ? 'Seats unknown' : left ? countLabel(left, 'seat') + ' left' : 'Course full';
   return detailLine(seats, count, 'detail-result current');
@@ -94,10 +85,8 @@ function renderDetail(panel, item) {
   if (item.choices) {
     item.choices.forEach((choice, index) => {
       const result = item.previous?.[index]?.[1];
-      let status;
-      if (item.status) {
-        status = choice === current ? outcomes[item.status] ?? 'Current' : result ? outcomes[result] : 'Not submitted';
-      } else status = item.hold ? 'Skipped' : capacity(choice).text;
+      const status = !item.status ? capacity(choice).text : choice === current ? outcomes[item.status] ?? 'Current'
+        : result ? outcomes[result] : 'Not submitted';
       panel.append(detailLine((index + 1) + '. ' + meta(choice.name, choice.teacher, choice.id),
         status, choice === current ? 'current' : 'note'));
     });
@@ -155,9 +144,7 @@ function paint(item) {
     strip.dataset.id = course.id;
     strip.firstChild.textContent = course.name || 'ID ' + course.id;
     strip.lastChild.textContent = course.teacher ?? '';
-    if (position) position.textContent = meta(
-      item.choices ? 'Choice ' + (item.choices.indexOf(course) + 1) + ' of ' + item.choices.length : '',
-      item.hold ? (item.hold === 'unknown' ? 'Unconfirmed' : 'Previously enrolled') : '');
+    if (position) position.textContent = 'Choice ' + ((item.previous?.length ?? 0) + 1) + ' of ' + item.choices.length;
   }
   cell.dataset.tone = tone(item.status ?? 'queued');
   const result = item.status ? meta(item.message, attemptCount(item)) : capacity(course).text;
@@ -227,7 +214,7 @@ function buildBoard(container, courses, live) {
         const cell = el('li', 'course-cell'), strip = el('button', 'course-strip');
         strip.append(el('strong'), el('span', 'teacher'));
         cell.append(strip);
-        const position = item.choices || item.hold ? el('p', 'choice-position note') : null;
+        const position = item.choices ? el('p', 'choice-position note') : null;
         if (position) cell.append(position);
         const dots = live ? el('span', 'attempts') : null;
         if (dots) {
@@ -252,9 +239,8 @@ function chosen() {
 }
 
 function sync() {
-  const courses = chosen();
-  const disabled = planLocked() || !courses.length;
-  $('start').disabled = disabled || !state.connected || !recordsReady || !$('missing').hidden || courses.every(c => c.hold);
+  const disabled = planLocked() || !chosen().length;
+  $('start').disabled = disabled || !state.connected || !$('missing').hidden;
   $('submit-run').disabled = $('start').disabled;
   $('check-all').disabled = disabled;
   $('run-options').inert = $('preview').inert = state.busy;
@@ -281,8 +267,6 @@ function updateSelection() {
   $('all-accounts').indeterminate = count > 0 && count < labels.size;
   $('run-options').hidden = !plans.length;
   $('idle').hidden = !!plans.length;
-  const skipped = courses.filter(item => item.hold).length;
-  notice('held', skipped ? countLabel(skipped, 'course') + ' will be skipped. Open a course to review its earlier result.' : '');
   const missing = state.config.accounts.filter(a => selected.has(a.label) && !a.configured);
   $('missing').hidden = !missing.length;
   $('missing-users').textContent = missing.map(a => a.label).join(', ');
@@ -304,7 +288,7 @@ function updateMode() {
   }
 }
 
-async function showPreview(scope) {
+function showPreview(scope) {
   if (running()) return showLive();
   closeDetail();
   preview = true;
@@ -312,50 +296,25 @@ async function showPreview(scope) {
   $('live').hidden = true;
   $('prepare').hidden = false;
   plans = state.config.accounts.flatMap(coursesFor);
-  recordsReady = false;
-  $('preview').replaceChildren();
   selected.clear();
   for (const item of plans) {
     if (!scope || scope.has(item.label)) selected.add(item.label);
-  }
-  updateSelection();
-  if (plans.length && !state.grouping) {
-    const pending = plans;
-    try {
-      const records = await api('records', {});
-      if (!preview || plans !== pending) return;
-      for (const item of plans) {
-        const results = records[item.label][item.profileId];
-        const prior = choicesFor(item).find(c => Object.hasOwn(results, c.id) &&
-          (item.choices || results[c.id] === 'unknown'));
-        if (prior) {
-          item.id = prior.id;
-          item.hold = results[prior.id];
-        }
-      }
-      recordsReady = true;
-    } catch (error) {
-      if (!preview || plans !== pending) return;
-      notice('run-message', error.message, 'error');
-    }
   }
   buildBoard($('preview'), plans, false);
   updateSelection();
 }
 
 function report(items, node) {
-  const totals = {pending: 0, success: 0, recorded: 0, failed: 0, skipped: 0, unknown: 0, stopped: 0};
+  const totals = {pending: 0, success: 0, failed: 0, skipped: 0, unknown: 0, stopped: 0};
   for (const item of items) {
     if (['queued', 'sending', 'retry', 'waiting'].includes(item.status)) totals.pending++;
     else if (item.status === 'stopped') totals.stopped++;
     else if (item.status === 'unknown') totals.unknown++;
-    else if (item.status === 'recorded') totals.recorded++;
     else if (tone(item.status) === 'success') totals.success++;
     else if (!item.attempts) totals.skipped++;
     else totals.failed++;
   }
-  const text = meta((totals.success + totals.recorded) + ' of ' + items.length + ' enrolled',
-    totals.recorded ? totals.recorded + ' from earlier runs' : '',
+  const text = meta(totals.success + ' of ' + items.length + ' enrolled',
     totals.pending ? totals.pending + ' pending' : '', totals.failed ? totals.failed + ' failed' : '',
     totals.skipped ? totals.skipped + ' not submitted' : '',
     totals.unknown ? totals.unknown + ' unconfirmed' : '', totals.stopped ? totals.stopped + ' stopped' : '');
@@ -443,20 +402,6 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   };
   $('endless').onchange = updateMode;
   $('last-run').onclick = showLive;
-  $('preview').onclick = async event => {
-    const index = event.target.dataset.clear;
-    if (index === undefined || planLocked()) return;
-    const {label, profileId, id, hold} = plans[index];
-    const name = meta(label, profileId, 'Course ID ' + id);
-    if (!confirm(name + '\n\nOnly clear this record if you verified in the university portal that you are not enrolled. '
-        + 'A future run may submit a new choice. Clear this local record?')) return;
-    const before = plans;
-    await task('check-status', 'Clearing record…', async () => {
-      await api('records/clear', {label, profileId, id, outcome: hold, verifiedAbsent: true});
-      if (preview && plans === before) await showPreview(new Set(selected));
-    });
-    if (preview && plans !== before) cells.get(plans[index])?.strip.focus();
-  };
   $('new-run').onclick = () => showPreview(new Set(state.run.courses.map(c => c.label)));
   $('show-attempts').onchange = event => {
     $('tasks').classList.toggle('no-dots', !event.target.checked);
@@ -476,9 +421,7 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
       detailLine(label, meta(countLabel(new Set(items.map(c => c.profileId)).size, 'table'),
         countLabel(items.length, 'course')))));
     const dirty = state.edits.size > 0;
-    const skipped = courses.filter(c => c.hold).length;
     $('confirm-detail').textContent = (dirty ? 'All plan changes will be saved first. ' : '') +
-      (skipped ? countLabel(skipped, 'course') + ' will be skipped based on earlier results. ' : '') +
       ($('endless').checked ? 'The run will wait for enrollment to open and retry full courses. ' : '') +
       'Stopping the run won’t drop any courses.';
     $('submit-run').textContent = dirty ? 'Save and submit' : 'Submit';

@@ -6,23 +6,23 @@ from pathlib import Path
 
 from tqdm.asyncio import tqdm
 
-from shiep.config import ConfigError, lesson_ids, parse_config
+from shiep.config import lesson_ids, parse_config
 from shiep.course_data import filter_courses
 from shiep.eams import EamsError, catalog, fetch_enrollments, validate_account
 from shiep.selection import PENDING, SUCCESS, Selection
 
-CONFIG_PATH = Path("config.toml")
-
 
 def load_config() -> dict:
     """Load config.toml, return empty config on error"""
-    if not CONFIG_PATH.exists():
+    config_path = Path("config.toml")
+
+    if not config_path.exists():
         print("Error: config.toml not found.")
         print("  Copy config.toml.example to config.toml and fill in your credentials.")
         return _empty_config()
 
     try:
-        return parse_config(CONFIG_PATH.read_bytes())
+        return parse_config(config_path.read_bytes())
     except tomllib.TOMLDecodeError as e:
         print(f"Error: config.toml is not valid TOML: {e}")
         return _empty_config()
@@ -197,7 +197,7 @@ def print_update(item):
         print(prefix, "Selection Succeeded!")
     elif item.status == "already":
         print(prefix, "Already selected.")
-    elif item.status in PENDING or item.status in {"unknown", "recorded"}:
+    elif item.status in PENDING or item.status == "unknown":
         print(prefix, item.message)
     else:
         print(prefix, f"Failed (reason: {item.message})")
@@ -206,10 +206,7 @@ def print_update(item):
 async def start(endless=False):
     config = load_config()
     try:
-        selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless, config_path=CONFIG_PATH)
-    except ConfigError as exc:
-        print(exc)
-        return
+        selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless)
     except ValueError as exc:
         print(f"Invalid config.toml: {exc}")
         return

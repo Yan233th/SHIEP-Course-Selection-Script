@@ -33,10 +33,6 @@ A fallback group occupies one queue position. Only its current choice can be sub
 
 The client matches the entire reply against known confirmations and refusal messages. A notice about checking for conflicts or meeting requirements cannot trigger a fallback. Unrecognized results require a check in the university portal.
 
-Before sending a selection, the scheduler records the lesson as unconfirmed in [local enrollment records](README.md#running-a-plan-again). A confirmation updates the record. A definite failure restores the prior value. An interruption or ambiguous reply leaves the record unconfirmed. A failed write before submission prevents the request. The file contains the server, account label, table ID, lesson ID and outcome. It never stores cookies.
-
-On later runs, a recorded enrollment satisfies any group that includes that lesson. An unresolved submission also prevents trying the other choices. Skipped groups generate no requests or attempt dots. Renewing cookies preserves these records. A web account rename copies the current server's records to the new label and keeps the original records in case the configuration save fails.
-
 For a retryable course, a floating-point penalty starts at 1 and is multiplied by 1.2 on each deferral. The integer part determines the insertion index in the remaining queue, capped at the queue length. A closed table does not increase the penalty. The scheduler waits until a course is eligible or a stop is requested.
 
 ## Web lifecycle

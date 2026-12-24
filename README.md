@@ -22,15 +22,9 @@ The server binds to `127.0.0.1`. For an SSH session, forward the port from your 
 4. **Enrollment** — Review the checked accounts and use **Check seats** for a fresh count. An unknown count is distinct from a full course. **Start run** opens a final confirmation. If there are pending edits, **Save and submit** saves all of them and runs only the checked accounts.
 5. The board groups courses by account and table. Borders show status. Dots record attempts. Click a course for details or expand **Run log**. Reloading or closing the tab leaves the job running. Reopen the UI to see the latest run or stop it. Stopping waits for outstanding submissions and leaves confirmed courses in place.
 
+Each run starts from the first choice in every group. Earlier results do not block submissions. If you run the same plan again, check your enrollments first to avoid taking another course from the same group.
+
 A service restart clears the run board and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles.
-
-### Running a plan again
-
-The CLI and web UI share a private `config.enrollments.toml` beside the configuration. If an earlier run enrolled a choice, later runs skip its group even if the first choice opens up. An unconfirmed submission blocks that lesson and any group containing it. Independent courses with confirmed results can still be submitted again.
-
-**Review plan** marks skipped courses. If you have dropped a course or received an unclear reply, check the university portal. Once you verify that you are not enrolled, open the course in the preview and choose **Clear record**. This clears only that local entry. You still need to start and confirm a new run.
-
-Seat counts cannot identify your enrollments. Records cover only submissions made with this configuration, server, account label and table. Keep the file with your plan, use one runner at a time and avoid changing labels by hand. If you enrolled elsewhere, remove the corresponding group from this plan.
 
 See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
 
@@ -46,7 +40,7 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 - **Server** — Under **Settings → Network**, enter a trusted HTTPS origin without a path. HTTP is allowed only on loopback. Switching servers in the UI requires confirmation to clear saved cookies and keeps all plans. When editing `EAMS_ORIGIN` manually at the top of the file, replace the cookies yourself. Both interfaces send them to the configured server.
 - **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Loopback requests always connect directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
-The web UI saves the TOML file atomically and retains unrelated fields. The TOML writer removes comments and reformats the file. If you edit the file manually or save in another tab, refresh before saving or starting a run. Keep both TOML files out of version control.
+The web UI saves the TOML file atomically and retains unrelated fields. The TOML writer removes comments and reformats the file. If you edit the file manually or save in another tab, refresh before saving or starting a run. Do not commit `config.toml`.
 
 Older files are converted in memory and written in the new format on the next save. The old `INQUIRY_USER_DATA` entry becomes a regular account, reusing an existing login when the cookies match. Its profile IDs become tables with no new planned courses. The old `ENROLLMENT_DATA_API_PARAMS` move into `[INQUIRY]`. If the old file specified only count parameters, its first account remains the source of seat counts.
 

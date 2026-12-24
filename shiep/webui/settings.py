@@ -17,7 +17,6 @@ from shiep.config import (
     validate_config,
     write_config,
 )
-from shiep.enrollments import Enrollments
 
 
 class StaleConfig(ConfigError):
@@ -202,10 +201,6 @@ class Settings:
         config, _ = self.read(field(data.get("revision")))
         apply_edit(config, data)
         validate_config(config)
-        if data["action"] == "account" and (previous := data.get("previous")):
-            label = data["label"].strip()
-            if label != previous:
-                Enrollments(eams_origin(config), self.path).copy_account(previous, label)
         try:
             write_config(self.path, config)
         except (OSError, ValueError, TypeError) as exc:

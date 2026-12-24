@@ -4,11 +4,9 @@ import asyncio
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
-from shiep.config import ConfigError, eams_origin
 from shiep.eams import ACCOUNT_GAP, EamsError, Registrar
-from shiep.enrollments import Enrollments
 
-SUCCESS = {"selected", "already", "recorded"}
+SUCCESS = {"selected", "already"}
 PENDING = {"queued", "sending", "waiting", "retry"}
 TRANSIENT = {"limited", "unavailable"}
 MAX_TRANSIENT_ATTEMPTS = 3
@@ -22,7 +20,6 @@ class Course:
     label: str
     profile: str
     choices: tuple[str, ...]
-    recorded_id: str | None = None
     previous: list[tuple[int, str]] = field(default_factory=list)
     status: str = "queued"
     message: str = "Queued"
@@ -34,7 +31,7 @@ class Course:
 
     @property
     def course_id(self):
-        return self.recorded_id or self.choices[len(self.previous)]
+        return self.choices[len(self.previous)]
 
     def advance(self, code):
         if code not in {"full", "conflict", "rejected"} or len(self.previous) + 1 == len(self.choices):
@@ -70,9 +67,8 @@ def interleave(user):
 
 
 class Selection:
-    def __init__(self, config, users, *, endless=False, config_path=None):
+    def __init__(self, config, users, *, endless=False):
         self.config = config
-        self.enrollments = Enrollments(eams_origin(config), config_path)
         self.plans = [(user, interleave(user)) for user in users]
         self.endless = endless
         self.stop = asyncio.Event()
@@ -109,17 +105,8 @@ class Selection:
 
     async def account(self, user, plan):
         try:
-            queue = [item for item in plan if not self.skip_recorded(item)]
-            if not queue:
-                return
             async with Registrar(self.config, user) as client:
-                await self.process(client, queue)
-        except ConfigError as exc:
-            for item in plan:
-                if item.status == "sending":
-                    self.update(item, "unknown", str(exc), "unknown")
-                elif item.status in PENDING:
-                    self.update(item, "error", str(exc))
+                await self.process(client, plan.copy())
         except EamsError as exc:
             for item in plan:
                 if item.status in PENDING:
@@ -130,36 +117,6 @@ class Selection:
                     self.update(item, "unknown", "Request interrupted. Check the portal", "unknown")
                 elif item.status in PENDING:
                     self.update(item, "stopped", "Stopped")
-
-    def skip_recorded(self, item):
-        records = self.enrollments.table(item.label, item.profile)
-        for lesson in item.choices:
-            outcome = records.get(lesson)
-            if outcome == "unknown":
-                item.recorded_id = lesson
-                self.update(item, "unknown", "Earlier submission unconfirmed. Check the portal")
-                return True
-            if outcome == "enrolled" and len(item.choices) > 1:
-                item.recorded_id = lesson
-                self.update(item, "recorded", "Enrolled in an earlier run. Group skipped")
-                return True
-        return False
-
-    async def submit(self, client, item):
-        key = item.label, item.profile, item.course_id
-        previous = self.enrollments.table(item.label, item.profile).get(item.course_id)
-        # A process exit while awaiting the POST must leave an unconfirmed result.
-        self.enrollments.record(*key, "unknown")
-        item.attempts += 1
-        self.update(item, "sending", "Submitting")
-        try:
-            result = await client.select(item.profile, item.course_id)
-        except EamsError as exc:
-            if exc.code != "unknown":
-                self.enrollments.record(*key, previous)
-            raise
-        self.enrollments.record(*key, "enrolled")
-        return result
 
     async def process(self, client, queue):
         now = asyncio.get_running_loop().time
@@ -187,7 +144,9 @@ class Selection:
                     return
                 sending = True
                 course_id = item.course_id
-                status, message = await self.submit(client, item)
+                item.attempts += 1
+                self.update(item, "sending", "Submitting")
+                status, message = await client.select(item.profile, course_id)
             except EamsError as exc:
                 code = exc.code
                 receipt = code if sending else None
