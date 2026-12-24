@@ -34,6 +34,33 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             item.defer(queue, 0)
             self.assertEqual(queue.index(item), pos)
 
+    def test_explicit_confirmations(self):
+        for text, status in (
+            ("选课成功", "selected"),
+            ("<p>操作成功！</p>", "selected"),
+            ("选课成功：1门", "selected"),
+            ("成功", "selected"),
+            ("Success", "selected"),
+            ("已经选过", "already"),
+            ("<p>您已经选过该课程了。</p>", "already"),
+            ("已选过该课程", "already"),
+            ("已选过&nbsp;该教学班", "already"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(selection_receipt(text)[0], status)
+
+    def test_other_enrollments_do_not_override_rejections(self):
+        for text, code in (
+            ("选课失败：已经选过该课程的其他教学班", "rejected"),
+            ("选课失败：已经选过的其他课程与这门课有冲突", "conflict"),
+            ("已选过该课程，学分超过上限", "rejected"),
+            ("已经选过其他课程，该教学班名额已满", "full"),
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text)
+                self.assertEqual(caught.exception.code, code)
+
     def test_never_assume_success(self):
         for text in (
             "",
@@ -41,10 +68,14 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             "未获取到结果",
             "未选课成功",
             "选课成功0门",
+            "您已经选过该课程的其他教学班",
+            "尚未确认是否已选过该课程",
+            "请查询是否选课成功",
         ):
-            with self.assertRaises(EamsError) as caught:
-                selection_receipt(text)
-            self.assertEqual(caught.exception.code, "unknown")
+            with self.subTest(text=text):
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text)
+                self.assertEqual(caught.exception.code, "unknown")
 
     def test_course_list_must_not_be_split_into_characters(self):
         user = account()

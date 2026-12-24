@@ -4,6 +4,7 @@ import asyncio
 import re
 import time
 from email.utils import parsedate_to_datetime
+from html import unescape
 from http.cookies import CookieError
 
 import aiohttp
@@ -56,9 +57,8 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
 def selection_receipt(text):
     """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
-    text = re.sub(r"<[^>]+>|\s+", "", text)
-    if "已经选过" in text or "已选过该" in text:
-        return "already", "Already enrolled"
+    text = unescape(re.sub(r"<[^>]+>", "", text))
+    text = re.sub(r"\s+", "", text).rstrip("。.!！")
     if "冲突" in text:
         raise EamsError("conflict", "Course conflict")
     if "学分" in text and any(word in text for word in ("限制", "超过", "上限", "已达")):
@@ -67,12 +67,10 @@ def selection_receipt(text):
         raise EamsError("full", "Course full")
     if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
         raise EamsError("rejected", "Enrollment declined. Check the course requirements")
-    if re.search(r"(?:未|不)(?:能)?(?:选课|操作)?成功|成功[：:]?0门", text):
-        raise EamsError("unknown", "Enrollment unconfirmed. Check the portal before retrying")
-    if any(word in text for word in ("选课成功", "操作成功")) or text.lower() in (
-        "成功",
-        "success",
-    ):
+    # A rejection can mention a previous enrollment in a different section.
+    if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", text):
+        return "already", "Already enrolled"
+    if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
         return "selected", "Enrolled"
     raise EamsError("unknown", "Result unclear. Check the portal before retrying")
 
