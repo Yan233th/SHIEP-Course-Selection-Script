@@ -4,10 +4,11 @@ import {$, activeChoice, api, capacity, choicesFor, countLabel, coursesFor, cred
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
-  selected: 'success', already: 'success', unknown: 'unknown',
+  selected: 'success', already: 'success', recorded: 'success', unknown: 'unknown',
 };
 const outcomes = {
-  full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', expired: 'Session expired', conflict: 'Course conflict',
+  full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', recorded: 'Previously enrolled',
+  expired: 'Session expired', conflict: 'Course conflict',
   unavailable: 'Registrar unavailable', limited: 'Rate limited', unknown: 'Unconfirmed', closed: 'Enrollment closed',
   rejected: 'Declined', error: 'Request failed', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
@@ -144,7 +145,7 @@ function paint(item) {
     strip.dataset.id = course.id;
     strip.firstChild.textContent = course.name || 'ID ' + course.id;
     strip.lastChild.textContent = course.teacher ?? '';
-    if (position) position.textContent = 'Choice ' + ((item.previous?.length ?? 0) + 1) + ' of ' + item.choices.length;
+    if (position) position.textContent = 'Choice ' + (item.choices.indexOf(course) + 1) + ' of ' + item.choices.length;
   }
   cell.dataset.tone = tone(item.status ?? 'queued');
   const result = item.status ? meta(item.message, attemptCount(item)) : capacity(course).text;
@@ -304,16 +305,18 @@ function showPreview(scope) {
 }
 
 function report(items, node) {
-  const totals = {pending: 0, success: 0, failed: 0, skipped: 0, unknown: 0, stopped: 0};
+  const totals = {pending: 0, success: 0, recorded: 0, failed: 0, skipped: 0, unknown: 0, stopped: 0};
   for (const item of items) {
     if (['queued', 'sending', 'retry', 'waiting'].includes(item.status)) totals.pending++;
     else if (item.status === 'stopped') totals.stopped++;
     else if (item.status === 'unknown') totals.unknown++;
+    else if (item.status === 'recorded') totals.recorded++;
     else if (tone(item.status) === 'success') totals.success++;
     else if (!item.attempts) totals.skipped++;
     else totals.failed++;
   }
-  const text = meta(totals.success + ' of ' + items.length + ' enrolled',
+  const text = meta((totals.success + totals.recorded) + ' of ' + items.length + ' enrolled',
+    totals.recorded ? totals.recorded + ' from earlier runs' : '',
     totals.pending ? totals.pending + ' pending' : '', totals.failed ? totals.failed + ' failed' : '',
     totals.skipped ? totals.skipped + ' not submitted' : '',
     totals.unknown ? totals.unknown + ' unconfirmed' : '', totals.stopped ? totals.stopped + ' stopped' : '');

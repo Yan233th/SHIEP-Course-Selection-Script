@@ -32,6 +32,8 @@ Show **Group choices** next to a table name when it has at least two plan entrie
 
 Show one board strip per plan entry. A fallback group uses the same strip as its active choice changes. Keep the current position below it and show every choice in the details. Check seats for every option. When their credit values differ, show a range for the plan.
 
+For a group skipped because of an earlier run, show the recorded choice in its actual position. Distinguish earlier enrollments in the summary. Show no attempt dots for a course that received no submission in this run.
+
 ## Controls and feedback
 
 Use a filled navy button for the main action in a group, outlines for secondary actions and text buttons for **Verify** and **Edit**. Reserve red actions for **Stop run** and **Delete account**.

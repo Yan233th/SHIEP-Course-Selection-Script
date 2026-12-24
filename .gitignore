@@ -163,5 +163,6 @@ cython_debug/
 # Custom
 custom.py
 config.toml
+*.enrollments.toml
 *.csv
 *.xlsx

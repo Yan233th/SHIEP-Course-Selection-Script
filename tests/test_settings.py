@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from shiep.config import ConfigError, parse_config, write_config
+from shiep.enrollments import Enrollments
 from shiep.webui.settings import Settings, StaleConfig
 
 
@@ -55,6 +56,14 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(StaleConfig):
             self.settings.save({"revision": old["revision"], "action": "remove", "label": "A"})
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_rename_preserves_enrollment_records_after_cookie_renewal(self):
+        origin = self.create()["origin"]
+        records = Enrollments(origin, self.path)
+        records.record("A", "10", "12", "enrolled")
+        records.record("A", "10", "13", "unknown")
+        self.save(action="account", previous="A", label="B", JSESSIONID="new", tables=[{"profileId": "10"}])
+        self.assertEqual(Enrollments(origin, self.path).table("B", "10"), {"12": "enrolled", "13": "unknown"})
 
     def test_tables_are_optional_but_removing_plans_requires_confirmation(self):
         view = self.save(action="account", label="A", tables=[])

@@ -59,7 +59,7 @@ async def body(request):
 class Interface:
     def __init__(self, path):
         self.settings = Settings(path)
-        self.runs = Runs()
+        self.runs = Runs(path)
         self.titles = {}
         self.revision = None
         self.origin = None

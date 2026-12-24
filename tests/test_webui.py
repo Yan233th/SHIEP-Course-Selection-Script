@@ -278,11 +278,43 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Registrar, "request", ambiguous):
             await self.post("runs", status=201, labels=["林同学"])
             async with self.client.get("/api/events") as events:
-                group, = (await self.event(events, "finished"))["run"]["courses"]
+                run = (await self.event(events, "finished"))["run"]
+                group, = run["courses"]
         self.assertEqual((group["id"], group["status"], group["attempts"]), ("g1", "unknown", 1))
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": [["g2", "g1"]]}
+        ])
+        await self.post("runs", status=201, labels=["林同学"], previous=run["id"])
+        async with self.client.get("/api/events") as events:
+            held, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual((held["id"], held["status"], held["attempts"]), ("g1", "unknown", 0))
         counts = await self.post("check")
         self.assertEqual(counts["g1"]["enrolled"], 35)
         self.assertEqual(counts["g2"]["enrolled"], 22)
+
+    async def test_reopened_first_choice_cannot_displace_a_successful_fallback(self):
+        await self.post("config", action="plan", edits=[
+            {"label": label, "profileId": "major", "course_ids": [["m2", "m1"]]}
+            for label in ("林同学", "陈同学")
+        ])
+        with patch("simulator.server.uniform", return_value=0):
+            await self.post("runs", status=201, labels=["林同学"])
+            async with self.client.get("/api/events") as events:
+                first = (await self.event(events, "finished"))["run"]
+        self.assertEqual(first["courses"][0]["receipts"], ["full", "selected"])
+        self.assertEqual((await self.post("check"))["m2"]["enrolled"], 39)
+        await self.post("runs", status=201, labels=["林同学"], previous=first["id"], endless=True)
+        async with self.client.get("/api/events") as events:
+            second = (await self.event(events, "finished"))["run"]
+        held, = second["courses"]
+        self.assertEqual((held["id"], held["status"]), ("m1", "recorded"))
+        self.assertEqual((held["attempts"], held["receipts"], held["previous"]), (0, [], []))
+        counts = await self.post("check")
+        self.assertEqual((counts["m2"]["enrolled"], counts["m1"]["enrolled"]), (39, 56))
+        await self.post("runs", status=201, labels=["陈同学"], previous=second["id"])
+        async with self.client.get("/api/events") as events:
+            other, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual((other["id"], other["status"]), ("m2", "selected"))
 
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
         await self.post("catalog", label="林同学")

@@ -1,7 +1,10 @@
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from shiep.config import ConfigError
 from shiep.eams import EamsError, Registrar, selection_receipt
 from shiep.selection import Course, Selection, interleave
 
@@ -172,6 +175,88 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 await run.run(lambda item: None)
                 self.assertEqual({call.args[1] for call in self.select.await_args_list}, {"10"})
                 self.assertEqual(run.courses[0].status, code)
+
+    async def test_interrupted_submission_remains_unconfirmed_after_restart(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        user = account()
+        user["tables"] = [{"profileId": 8, "course_ids": [["10", "11"]]}]
+        submitted = asyncio.Event()
+
+        async def interrupted(*args):
+            submitted.set()
+            await asyncio.Future()
+
+        self.select.side_effect = interrupted
+        first = Selection({}, [user], config_path=path)
+        task = asyncio.create_task(first.run(lambda _: None))
+        async with asyncio.timeout(2):
+            await submitted.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(first.courses[0].status, "unknown")
+        user["cookies"]["JSESSIONID"] = "new-cookie"
+        user["tables"][0]["course_ids"] = [["11", "10"]]
+        again = Selection({}, [user], config_path=path)
+        await again.run(lambda _: None)
+        self.assertEqual(self.select.await_count, 1)
+        held, = again.courses
+        self.assertEqual((held.course_id, held.status, held.attempts), ("10", "unknown", 0))
+
+    async def test_local_records_follow_the_lesson_when_it_is_grouped_later(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        config = {"EAMS_ORIGIN": "https://one.example"}
+        user = account()
+        user["tables"] = [{"profileId": 8, "course_ids": [10]}]
+        await Selection(config, [user], config_path=path).run(lambda _: None)
+        records = path.with_suffix(".enrollments.toml")
+        self.assertEqual(records.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("demo", records.read_text())
+        user["tables"] = [{"profileId": n, "course_ids": [["11", "10"]]} for n in ("8", "9")]
+        self.select.reset_mock()
+        again = Selection(config, [user], config_path=path)
+        await again.run(lambda _: None)
+        self.select.assert_awaited_once_with("9", "11")
+        self.assertEqual(again.courses[0].course_id, "10")
+        config["EAMS_ORIGIN"] = "https://two.example"
+        self.select.reset_mock()
+        await Selection(config, [user], config_path=path).run(lambda _: None)
+        self.assertEqual(self.select.await_count, 2)
+
+    async def test_unreadable_or_unwritable_records_block_submission(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        user = account()
+        user["tables"] = [{"profileId": 8, "course_ids": [["10", "11"]]}]
+        with patch("shiep.enrollments.write_config", side_effect=OSError):
+            run = Selection({}, [user], config_path=path)
+            await run.run(lambda _: None)
+        self.select.assert_not_awaited()
+        self.assertEqual((run.courses[0].status, run.courses[0].attempts), ("error", 0))
+        records = path.with_suffix(".enrollments.toml")
+        for contents in ("", "broken", "enrollments = []", 'enrollments.server.A.8.10 = "other"'):
+            records.write_text(contents)
+            with self.subTest(contents=contents), self.assertRaises(ConfigError):
+                Selection({}, [user], config_path=path)
+            self.assertEqual(records.read_text(), contents)
+
+    async def test_failed_save_after_a_post_leaves_the_request_unconfirmed(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
+        user = account()
+        user["tables"] = [{"profileId": 8, "course_ids": [["10", "11"]]}]
+
+        async def enrolled(*args):
+            self.enterContext(patch("shiep.enrollments.write_config", side_effect=OSError))
+            return "selected", "Enrolled"
+
+        self.select.side_effect = enrolled
+        run = Selection({}, [user], config_path=path)
+        await run.run(lambda _: None)
+        self.assertEqual(run.courses[0].status, "unknown")
+        self.assertEqual(run.enrollments.table("A", "8"), {"10": "unknown"})
+        again = Selection({}, [user], config_path=path)
+        await again.run(lambda _: None)
+        self.select.assert_awaited_once_with("8", "10")
+        self.assertEqual(again.courses[0].status, "unknown")
 
     async def test_auth_failure_skips_pending(self):
         run = Selection({}, [account()], endless=True)

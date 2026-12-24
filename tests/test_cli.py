@@ -55,6 +55,13 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Course ID g5: Selection Succeeded!", output)
         self.assertNotIn("Course ID g1:", output)
         self.assertIn("No failed course selections.", output)
+        config["USER_CONFIGS"][0]["tables"][0]["course_ids"] = [["g1", "g2"], "g5"]
+        (directory / "config.toml").write_text(tomli_w.dumps(config))
+        again = await cli(directory, "--start")
+        self.assertIn("Course ID g2: Enrolled in an earlier run", again)
+        self.assertNotIn("Course ID g1:", again)
+        self.assertIn("Course ID g5: Already selected.", again)
+        self.assertIn("Enrolled: 34/40", await cli(directory, "--inquire", "1\nid=g1\nn\nq\n"))
 
     async def test_read_only_workflow(self):
         target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))

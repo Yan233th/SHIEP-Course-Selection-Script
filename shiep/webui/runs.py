@@ -31,7 +31,8 @@ def progress(item):
 
 
 class Runs:
-    def __init__(self):
+    def __init__(self, config_path):
+        self.config_path = config_path
         self.current = None
         self.worker = None
         self.listeners = set()
@@ -51,7 +52,7 @@ class Runs:
         labels = [field(label) for label in labels]
         require(len(set(labels)) == len(labels), "Select each account only once")
         users = [get_user(config, label) for label in labels]
-        job = Selection(config, users, endless=endless)
+        job = Selection(config, users, endless=endless, config_path=self.config_path)
         courses = []
         for user, plan in job.plans:
             require(plan, "A selected account has no planned courses")

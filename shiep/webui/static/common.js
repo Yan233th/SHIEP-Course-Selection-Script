@@ -39,7 +39,7 @@ export const hasInquiry = () => !!(state.config.inquiry.account && state.config.
 export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);
 export const ids = (table, account) => state.edits.get(tableKey(table, account))?.course_ids ?? table.course_ids;
 export const choicesFor = item => item.choices ?? [item];
-export const activeChoice = item => item.choices?.[item.previous?.length ?? 0] ?? item;
+export const activeChoice = item => item.choices?.find(c => c.id === item.id) ?? item.choices?.[0] ?? item;
 
 export function coursesFor(account) {
   return account.tables.flatMap(table => ids(table, account).map(entry => {
