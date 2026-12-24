@@ -89,15 +89,17 @@ function openEditor(account) {
 }
 
 export function initSettings({task, save, savePlan}) {
-  let autoFilled = false;
+  let beforeSuggestion;
 
   function suggestTerm(term) {
     const {projectId, semesterId} = inquiry.elements;
     const use = $('use-term');
     use.hidden = true;
-    if (autoFilled) {
-      fillInquiry(true);
-      autoFilled = false;
+    if (beforeSuggestion) {
+      projectId.value = beforeSuggestion.projectId;
+      semesterId.value = beforeSuggestion.semesterId;
+      beforeSuggestion = null;
+      notice('inquiry-status');
     }
     if (!term || (semesterId.value === term.semesterId && projectId.value === term.projectId)) return;
     function apply() {
@@ -107,8 +109,8 @@ export function initSettings({task, save, savePlan}) {
       notice('inquiry-status', 'Detected from the catalog. Save to use these IDs.');
     }
     if (!semesterId.value && (!projectId.value || projectId.value === term.projectId)) {
+      beforeSuggestion = {projectId: projectId.value, semesterId: semesterId.value};
       apply();
-      autoFilled = true;
     } else {
       use.textContent = 'Use detected project ' + term.projectId + ' and semester ' + term.semesterId;
       use.onclick = apply;
@@ -243,8 +245,8 @@ export function initSettings({task, save, savePlan}) {
   inquiry.elements.account.onchange = () => {
     inquiry.elements.semesterId.required = !!inquiry.elements.account.value;
   };
-  inquiry.oninput = () => {
-    autoFilled = false;
+  inquiry.oninput = event => {
+    if (event.target !== inquiry.elements.account) beforeSuggestion = null;
     notice('inquiry-status');
   };
   inquiry.onsubmit = event => {
@@ -262,7 +264,7 @@ export function initSettings({task, save, savePlan}) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(network));
     data.useProxy = network.elements.useProxy.checked;
-    if (data.origin !== state.config.origin) {
+    if (new URL(data.origin).origin !== new URL(state.config.origin).origin) {
       if (state.edits.size) return notice('settings-status', 'Save or discard your plan before switching servers.', 'error');
       if (state.config.hasCookies) {
         if (!confirm('Changing the server clears saved cookies for all accounts. Keep plans and continue?')) return;
@@ -280,7 +282,7 @@ export function initSettings({task, save, savePlan}) {
     render(action, serverChanged) {
       if (!action || action === 'network') fillNetwork();
       if (serverChanged || action === 'inquiry') {
-        autoFilled = false;
+        beforeSuggestion = null;
         $('use-term').hidden = true;
         fillInquiry(true);
       } else if (action === 'account' || action === 'remove') {
