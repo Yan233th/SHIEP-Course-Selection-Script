@@ -142,6 +142,22 @@ nav a:hover { color: var(--blue); }
 .action[aria-pressed=true] { border-color: transparent; font-weight: 600; }
 .pagination { justify-content: center; padding-top: 20px; }
 aside { align-self: start; scroll-margin-top: 16px; }
+#shortlist .section-head { anchor-name: --plan-heading; }
+#plan-help-button { width: 24px; height: 24px; padding: 0; font-size: 13px; }
+#plan-help:not([popover]) { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+#plan-help[popover] {
+  position-anchor: --plan-heading;
+  position-area: left;
+  position-visibility: anchors-visible;
+  inset: auto;
+  margin: 10px 12px;
+  width: min(330px, 100% - 24px);
+  max-height: calc(100% - 20px);
+  padding: 16px 20px;
+  color: var(--muted);
+}
+#plan-help strong { color: var(--ink); }
+#plan-help p + p { margin-top: 10px; }
 .plan-heading { display: flex; align-items: center; gap: 12px; min-height: 28px; margin-top: 8px; }
 .plan-heading h3 { margin-right: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
 .plan-heading button, .item-head .ungroup { font-size: 13px; }
@@ -170,7 +186,7 @@ aside { align-self: start; scroll-margin-top: 16px; }
   touch-action: none;
   user-select: none;
 }
-.grip::before {
+.grip::before, .grip-icon {
   content: "";
   display: block;
   margin: auto;
@@ -178,6 +194,7 @@ aside { align-self: start; scroll-margin-top: 16px; }
   height: 18px;
   background: radial-gradient(circle, currentColor 1.35px, transparent 1.5px) 0 0 / 6px 6px;
 }
+.grip-icon { display: inline-block; vertical-align: middle; }
 .grip:hover, .grip:focus-visible { color: var(--blue); }
 .grip:active { cursor: grabbing; }
 .item-head .position { appearance: none; text-align: center; color: var(--blue); font-size: 13px; }
@@ -335,6 +352,13 @@ dialog form > .buttons:last-child { margin-top: 24px; }
 }
 @media (max-width: 840px) {
   .catalog-grid, #settings-page { grid-template-columns: minmax(0, 1fr); }
+  #plan-help-button { width: 32px; height: 32px; }
+  #plan-help[popover] {
+    position-anchor: auto;
+    position-area: top;
+    position-try-fallbacks: flip-block;
+    position-try-order: most-height;
+  }
   .scope { gap: 12px 16px; }
   .scope .buttons { margin-left: auto; }
   #jump { display: inline; }

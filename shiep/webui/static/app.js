@@ -118,7 +118,24 @@ const board = initBoard({
   },
 });
 
+const planHelp = $('plan-help'), helpButton = $('plan-help-button');
+function showInlineHelp(open) {
+  planHelp.hidden = !open;
+  helpButton.setAttribute('aria-expanded', String(open));
+}
+if (planHelp.hidePopover && CSS.supports('position-area: top')) {
+  $('selected').addEventListener('focusin', () => planHelp.hidePopover());
+} else {
+  planHelp.removeAttribute('popover');
+  helpButton.removeAttribute('popovertarget');
+  helpButton.setAttribute('aria-controls', planHelp.id);
+  helpButton.onclick = () => showInlineHelp(planHelp.hidden);
+  helpButton.onkeydown = e => { if (e.key === 'Escape') showInlineHelp(false); };
+}
+
 function route() {
+  if (planHelp.hasAttribute('popover')) planHelp.hidePopover();
+  else showInlineHelp(false);
   const section = location.hash.slice(1);
   const page = ['settings', 'run', 'courses'].includes(section) ? section :
     state.config.accounts.length ? 'courses' : 'settings';

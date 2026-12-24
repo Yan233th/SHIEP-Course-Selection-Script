@@ -62,7 +62,17 @@
         <div class="section-head">
           <h2 id="selected-title">Course plan</h2>
           <span class="note" id="selected-count"></span>
+          <button type="button" id="plan-help-button" popovertarget="plan-help" aria-label="Course plan help"
+                  title="Course plan help">?</button>
           <button class="link push" id="add-ids">Add by ID</button>
+        </div>
+        <div id="plan-help" class="note" popover role="note" aria-label="Course plan help">
+          <p>Click <strong>Group choices</strong>, select at least two courses in one table, then click <strong>Group</strong>.
+            Once a choice succeeds, the rest are skipped. <strong>Ungroup</strong> keeps all the courses.</p>
+          <p><strong>Drag</strong> the six-dot handle <span class="grip-icon" aria-hidden="true"></span> to move a course or group.
+            Indented handles change the order within a group.</p>
+          <p><strong>Click or tap</strong> the same handle to choose a position.
+            With the handle focused, use the up and down arrow keys to move one place.</p>
         </div>
         <div id="selected"></div>
         <p class="empty" id="selection-empty"></p>

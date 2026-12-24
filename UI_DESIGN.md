@@ -36,6 +36,8 @@ Show **Group choices** next to a table name when it has at least two plan entrie
 
 Use one six-dot handle on the left of each movable row. Keeping the drag target separate from the title leaves room for long names and lets students scroll by swiping the text. The group handle moves the whole entry within its table. Indented handles change only the order of choices within that group.
 
+Place a **?** button beside the course plan count. A handle suggests dragging, but its click action is easy to miss. Show the same six dots in the help and explain grouping, dragging and picking a position. On wide screens, open help to the left so students can still see the controls. On narrow screens, use the space above or below the button.
+
 Keep rows still during a drag so a tall group cannot shift the target under the pointer. Tint the source and mark the insertion point with a thin navy line. Dropping outside the list or pressing Escape cancels the move. A click or tap offers a position picker. With the handle focused, Up and Down move one place. Home and End move to the first and last positions. Keep focus on the moved item.
 
 Show one board strip per plan entry. A fallback group uses the same strip as its active choice changes. Keep the current position below it and show every choice in the details. Check seats for every option. When their credit values differ, show a range for the plan.
