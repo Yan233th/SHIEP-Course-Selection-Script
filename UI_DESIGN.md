@@ -82,7 +82,7 @@ In the popover, keep the full title and teacher together. Give the remaining sea
 | Red | `failed` | Unsuccessful or unable to submit |
 | Purple | `unknown` | Outcome uncertain. Check the university system before trying again |
 
-**The 6px dots below the strip record completed attempts.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. A full course in **Keep trying** gets a red dot and an amber strip while it waits. Turning off **Show attempts** leaves the count and history available in the course details.
+**The 6px dots below the strip record completed submissions.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. A full course gets a red dot and an amber strip while it waits. A closed reply gets an amber dot without using an attempt toward the limit. Entry and activation requests add no dots. Turning off **Show attempts** leaves the count and history available in the course details.
 
 Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](shiep/webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 

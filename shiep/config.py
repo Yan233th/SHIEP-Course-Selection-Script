@@ -12,6 +12,7 @@ import tomli_w
 
 DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
 DEFAULT_PROJECT_ID = "1"
+DEFAULT_MAX_ATTEMPTS = 5
 
 
 class ConfigError(Exception):
@@ -82,6 +83,8 @@ def inquiry_settings(config):
 def validate_config(config):
     """Check the shared TOML without rewriting IDs, credentials or unrelated fields."""
     eams_origin(config)
+    attempts = config.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)
+    require(type(attempts) is int and attempts > 0, "MAX_ATTEMPTS must be a positive integer")
     users = config.get("USER_CONFIGS", [])
     require(isinstance(users, list), "USER_CONFIGS must be an array")
     require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")

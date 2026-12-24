@@ -4,6 +4,7 @@ from hashlib import sha256
 from urllib.parse import urlsplit
 
 from shiep.config import (
+    DEFAULT_MAX_ATTEMPTS,
     DEFAULT_PROJECT_ID,
     ConfigError,
     cookie_value,
@@ -49,6 +50,7 @@ def account_view(user):
 def public_config(config):
     return {
         "origin": eams_origin(config),
+        "maxAttempts": config.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS),
         "hasCookies": any(u.get("cookies") for u in config.get("USER_CONFIGS", [])),
         "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
         "inquiry": inquiry_settings(config),

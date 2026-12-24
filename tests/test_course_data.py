@@ -1,5 +1,7 @@
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+
+from aiohttp_socks import ProxyTimeoutError
 
 from shiep.course_data import (
     course_info,
@@ -78,7 +80,10 @@ class CourseDataTests(unittest.TestCase):
             (200, "过快点击", "limited"),
             (503, "", "unavailable"),
             (400, "Bad request", "error"),
-            (500, "", "unknown"),
+            (408, "", "unavailable"),
+            (500, "", "unavailable"),
+            (502, "", "unavailable"),
+            (504, "", "unavailable"),
             (200, "当前选课不开放", "closed"),
         ]:
             with self.assertRaises(EamsError) as caught:
@@ -89,6 +94,16 @@ class CourseDataTests(unittest.TestCase):
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_submission_timeouts_are_retryable_and_use_the_short_deadline(self):
+        registrar = Registrar({}, {})
+        for error in (TimeoutError, ProxyTimeoutError, ConnectionResetError):
+            registrar.session = Mock()
+            registrar.session.request.side_effect = error
+            with self.subTest(error=error), self.assertRaises(EamsError) as caught:
+                await registrar.select("8", "10")
+            self.assertEqual(caught.exception.code, "network")
+            self.assertEqual(registrar.session.request.call_args.kwargs["timeout"].total, 1.5)
+
     async def test_blank_pages_are_not_valid_sessions(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock(return_value="  ")

@@ -1,16 +1,23 @@
-"""Shared selection scheduler. Each account owns its connection, queue and cooldown."""
+"""Shared selection scheduler. Each account owns its connection and queue."""
 
 import asyncio
 from dataclasses import dataclass, field
 from itertools import zip_longest
+from math import inf
 
+from shiep.config import DEFAULT_MAX_ATTEMPTS
 from shiep.eams import ACCOUNT_GAP, EamsError, Registrar
 
 SUCCESS = {"selected", "already"}
 PENDING = {"queued", "sending", "waiting", "retry"}
-TRANSIENT = {"limited", "unavailable"}
-MAX_TRANSIENT_ATTEMPTS = 3
-OPEN_DELAY = 5.0
+TRANSIENT = {"limited", "unavailable", "network"}
+ACCOUNT_ERRORS = {"expired", "missing", "tls", "proxy"}
+
+
+def request_delay(exc, backoff):
+    """Only consecutive rate limits extend the account gap beyond Retry-After."""
+    backoff = min(32, max(1, backoff * 2)) if exc.code == "limited" else 0
+    return max(ACCOUNT_GAP, exc.retry_after, backoff), backoff
 
 
 @dataclass
@@ -25,9 +32,9 @@ class Course:
     message: str = "Queued"
     attempts: int = 0
     receipts: list[str] = field(default_factory=list)
-    ready_at: float = 0
     penalty: float = 1
-    failures: int = 0
+    full_attempts: int = 0
+    errors: int = 0
 
     @property
     def course_id(self):
@@ -38,12 +45,21 @@ class Course:
             return False
         # Keep the last attempt number and reason for every exhausted choice.
         self.previous.append((self.attempts, code))
-        self.failures = 0
+        self.penalty = 1
+        self.full_attempts = self.errors = 0
         return True
 
-    def defer(self, queue, until):
+    def retry(self, code, limit):
+        if code == "full":
+            self.full_attempts += 1
+            return self.full_attempts < limit
+        if code in TRANSIENT or code == "error":
+            self.errors += 1
+            return self.errors < limit
+        return False
+
+    def defer(self, queue):
         queue.remove(self)
-        self.ready_at = until
         self.penalty = min(self.penalty * 1.2, max(1, len(queue)))
         queue.insert(int(self.penalty), self)
 
@@ -70,7 +86,7 @@ class Selection:
     def __init__(self, config, users, *, endless=False):
         self.config = config
         self.plans = [(user, interleave(user)) for user in users]
-        self.endless = endless
+        self.max_attempts = inf if endless else config.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)
         self.stop = asyncio.Event()
 
     @property
@@ -106,7 +122,8 @@ class Selection:
     async def account(self, user, plan):
         try:
             async with Registrar(self.config, user) as client:
-                await self.process(client, plan.copy())
+                await self.prepare(client, plan)
+                await self.process(client, [item for item in plan if item.status == "queued"])
         except EamsError as exc:
             for item in plan:
                 if item.status in PENDING:
@@ -118,89 +135,83 @@ class Selection:
                 elif item.status in PENDING:
                     self.update(item, "stopped", "Stopped")
 
-    async def process(self, client, queue):
-        now = asyncio.get_running_loop().time
-        entered = False
-        active = set()
-        transient = 0
-        next_request = 0
-        while queue:
-            earliest = min(item.ready_at for item in queue)
-            if not await self.wait(max(earliest, next_request) - now()):
-                return
-            ready = max(earliest, now())
-            item = next(item for item in queue if item.ready_at <= ready)
-            sending = False
+    async def open_page(self, client, items, profile=None):
+        """Retry a prerequisite in place, independently of any lesson's attempts."""
+        errors = backoff = 0
+        while not self.stop.is_set():
             try:
-                if not entered:
+                if profile is None:
                     await client.enter()
-                    entered = True
-                if self.stop.is_set():
+                else:
+                    await client.activate(profile)
+            except EamsError as exc:
+                if exc.code == "closed":
+                    status = "waiting"
+                elif exc.code in TRANSIENT:
+                    errors += 1
+                    if errors >= self.max_attempts:
+                        raise
+                    status = "retry"
+                else:
+                    raise
+                for item in items:
+                    self.update(item, status, str(exc))
+                delay, backoff = request_delay(exc, backoff)
+                await self.wait(delay)
+            else:
+                for item in items:
+                    self.update(item, "queued", "Queued")
+                return
+
+    async def prepare(self, client, plan):
+        await self.open_page(client, plan)
+        tables = {}
+        for item in plan:
+            tables.setdefault(item.profile, []).append(item)
+        for profile, items in tables.items():
+            if self.stop.is_set():
+                return
+            delay = ACCOUNT_GAP if len(tables) > 1 else 0
+            try:
+                await self.open_page(client, items, profile)
+            except EamsError as exc:
+                if exc.code in ACCOUNT_ERRORS:
+                    raise
+                for item in items:
+                    self.update(item, exc.code, str(exc))
+                if not any(peer.status == "queued" for peer in plan):
                     return
-                if item.profile not in active:
-                    await client.activate(item.profile)
-                    active.add(item.profile)
-                if self.stop.is_set():
-                    return
-                sending = True
-                course_id = item.course_id
-                item.attempts += 1
-                self.update(item, "sending", "Submitting")
+                delay = max(delay, exc.retry_after)
+            if delay and not await self.wait(delay):
+                return
+
+    async def process(self, client, queue):
+        backoff = 0
+        while queue and not self.stop.is_set():
+            item = queue[0]
+            course_id = item.course_id
+            item.attempts += 1
+            self.update(item, "sending", "Submitting")
+            try:
                 status, message = await client.select(item.profile, course_id)
             except EamsError as exc:
                 code = exc.code
-                receipt = code if sending else None
-                if code == "unavailable" and sending:
-                    item.failures += 1
-                    delay = max(exc.retry_after, 2 ** min(item.failures - 1, 5))
-                    next_request = now() + max(ACCOUNT_GAP, exc.retry_after)
-                    if self.endless or item.failures < MAX_TRANSIENT_ATTEMPTS:
-                        item.defer(queue, now() + delay)
-                        self.update(item, "retry", f"{exc}. Retrying shortly", receipt)
-                    else:
-                        queue.remove(item)
-                        self.update(item, code, str(exc), receipt)
-                    continue
-                if code in TRANSIENT:
-                    # A server-directed pause applies to the entire account.
-                    transient += 1
-                    if not self.endless and transient >= MAX_TRANSIENT_ATTEMPTS:
-                        self.update(item, code, str(exc), receipt)
-                        raise
-                    delay = max(exc.retry_after, 2 ** min(transient - 1, 5))
-                    self.update(item, "retry", f"{exc}. Retrying in {delay:.0f} s", receipt)
-                    next_request = now() + delay
-                    continue
-                transient = 0
-                if code == "closed" or (not sending and entered and code in {"error", "invalid"}):
-                    # An unopened profile has no bearing on a course's priority.
-                    waiting = code == "closed" and self.endless
-                    active.discard(item.profile)
-                    for peer in list(queue):
-                        if not entered or peer.profile == item.profile:
-                            self.update(
-                                peer,
-                                "waiting" if waiting else code,
-                                str(exc),
-                                receipt if peer is item else None,
-                            )
-                            if waiting:
-                                peer.ready_at = now() + OPEN_DELAY
-                            else:
-                                queue.remove(peer)
-                elif sending and code == "full" and self.endless:
-                    attempts = item.attempts - (item.previous[-1][0] if item.previous else 0)
-                    item.defer(queue, now() + min(30, 2 ** min(attempts, 5)))
-                    self.update(item, "retry", "Course full. Waiting for a seat", receipt)
-                elif sending and not self.stop.is_set() and item.advance(code):
-                    self.update(item, "queued", f"{course_id}: {exc}. Trying {item.course_id} next", receipt)
+                delay, backoff = request_delay(exc, backoff)
+                if code == "closed":
+                    self.update(item, "waiting", str(exc), code)
+                elif item.retry(code, self.max_attempts):
+                    item.defer(queue)
+                    self.update(item, "retry", f"{exc}. Retrying", code)
+                elif not self.stop.is_set() and item.advance(code):
+                    self.update(item, "queued", f"{course_id}: {exc}. Trying {item.course_id} next", code)
                 else:
-                    queue.remove(item)
-                    self.update(item, code, str(exc), receipt)
-                    if not sending or code in {"expired", "network", "tls", "proxy"}:
+                    queue.pop(0)
+                    self.update(item, code, str(exc), code)
+                    if code in ACCOUNT_ERRORS:
                         raise
             else:
-                transient = 0
-                queue.remove(item)
+                delay, backoff = ACCOUNT_GAP, 0
+                queue.pop(0)
                 self.update(item, status, message, status)
-            next_request = now() + ACCOUNT_GAP
+            if queue and not await self.wait(delay):
+                return

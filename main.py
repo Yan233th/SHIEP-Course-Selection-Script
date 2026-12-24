@@ -15,7 +15,7 @@ def main(argv):
     commands.add_argument("--check", action="store_true", help="Check course availability")
     parser.add_argument("--port", type=int, help="Loopback port for --web (default 8765)")
     parser.add_argument(
-        "--endless", action="store_true", help="Wait for opening and retry full courses with --start"
+        "--endless", action="store_true", help="With --start, retry full courses and temporary errors indefinitely"
     )
     if not argv:
         parser.print_help()

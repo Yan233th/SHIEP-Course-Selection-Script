@@ -254,10 +254,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             run = (await self.event(events, "finished"))["run"]
         group, = run["courses"]
         self.assertEqual((group["id"], group["status"]), ("g2", "selected"))
-        self.assertEqual(group["previous"], [[1, "full"]])
-        self.assertEqual(group["receipts"], ["full", "selected"])
-        self.assertIn("general / g4: Course full. Trying g2 next", run["log"][0])
-        self.assertIn("general / g2  Enrolled", run["log"][1])
+        self.assertEqual(group["previous"], [[5, "full"]])
+        self.assertEqual(group["receipts"], ["full"] * 5 + ["selected"])
+        self.assertIn("general / g4: Course full. Trying g2 next", run["log"][-2])
+        self.assertIn("general / g2  Enrolled", run["log"][-1])
         self.assertEqual(group["choices"][1]["teacher"], "周遥")
         counts = await self.post("check")
         self.assertEqual(counts["g1"]["enrolled"], 34)
@@ -347,12 +347,12 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("runs", status=201, labels=labels[:1])
             async with self.client.get("/api/events") as events:
                 first = (await self.event(events, "finished"))["run"]
-            self.assertEqual(first["courses"][0]["status"], "full")
-            self.assertEqual((await self.post("check"))["m2"]["enrolled"], 39)
+            self.assertEqual(first["courses"][0]["receipts"], ["full", "selected"])
+            self.assertEqual((await self.post("check"))["m2"]["enrolled"], 40)
             await self.post("runs", status=201, labels=labels, previous=first["id"])
             async with self.client.get("/api/events") as events:
                 second = (await self.event(events, "finished"))["run"]
-            self.assertCountEqual([c["status"] for c in second["courses"]], ["selected", "full"])
+            self.assertCountEqual([c["status"] for c in second["courses"]], ["already", "full"])
             self.assertEqual((await self.post("check"))["m2"]["enrolled"], 40)
 
     async def test_stop_interrupts_endless_wait(self):

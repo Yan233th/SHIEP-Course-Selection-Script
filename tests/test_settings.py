@@ -224,6 +224,11 @@ class SettingsTests(unittest.TestCase):
 
     def test_reject_malformed_config(self):
         for data in [
+            {"MAX_ATTEMPTS": 0},
+            {"MAX_ATTEMPTS": -1},
+            {"MAX_ATTEMPTS": True},
+            {"MAX_ATTEMPTS": 1.5},
+            {"MAX_ATTEMPTS": "5"},
             {"USER_CONFIGS": {}},
             {"USE_PROXY": "false"},
             {"EAMS_ORIGIN": "http://127.0.0.1:81234"},

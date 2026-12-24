@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from shiep.eams import EamsError, Registrar, check_response, selection_receipt
 from shiep.selection import Course, Selection, interleave
@@ -31,7 +31,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         item = Course("test", "a", ("5",))
         queue = [item] + [Course("test", "a", (str(i),)) for i in range(5)]
         for pos in (1, 1, 1, 2, 2, 2, 3):
-            item.defer(queue, 0)
+            item.defer(queue)
             self.assertEqual(queue.index(item), pos)
 
     def test_explicit_confirmations(self):
@@ -51,7 +51,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(selection_receipt(text)[0], status)
 
     def test_script_messages_do_not_override_the_receipt(self):
-        text = "<script>const errors = ['请登录', '过快点击', '当前选课不开放']</script><p>选课成功</p>"
+        text = "<script>const errors = ['请登录', '过快点击']</script><!--当前选课不开放--><p>选课成功</p>"
         check_response(200, text, 0, submitting=True)
         self.assertEqual(selection_receipt(text)[0], "selected")
 
@@ -144,7 +144,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_fallback_is_one_position_in_the_interleaved_queue(self):
         user = account()
         user["tables"][0]["course_ids"] = [[10, "13", "14", "15"], "11"]
-        run = Selection({}, [user])
+        run = Selection({"MAX_ATTEMPTS": 1}, [user])
         self.select.side_effect = [
             EamsError("full", "full"), EamsError("conflict", "conflict"),
             ("already", "already"), ("selected", "ok"), ("selected", "ok"),
@@ -161,18 +161,20 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11", "12"]]}]
         run = Selection({}, [user], endless=True)
-        run.wait = AsyncMock(return_value=True)
-        self.select.side_effect = [
-            EamsError("full", "full"), EamsError("rejected", "credit limit"), ("selected", "ok"),
-        ]
+        self.select.side_effect = (
+            [EamsError("full", "full")] * 6
+            + [EamsError("network", "timeout")] * 6
+            + [EamsError("rejected", "credit limit"), ("selected", "ok")]
+        )
         await run.run(lambda item: None)
-        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "10", "11"])
-        self.assertEqual(run.courses[0].receipts, ["full", "rejected", "selected"])
+        self.assertEqual([c.args[1] for c in self.select.await_args_list], ["10"] * 13 + ["11"])
+        self.assertEqual(run.courses[0].previous, [(13, "rejected")])
+        self.assertEqual(run.courses[0].status, "selected")
 
     async def test_technical_failures_never_advance_a_group(self):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"]]}]
-        for code in ("unknown", "error", "expired", "unavailable", "limited", "closed"):
+        for code in ("error", "network", "unavailable", "limited", "unknown", "expired", "proxy", "tls"):
             with self.subTest(code=code):
                 run = Selection({}, [user])
                 run.wait = AsyncMock(return_value=True)
@@ -180,6 +182,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 self.select.side_effect = EamsError(code, code)
                 await run.run(lambda item: None)
                 self.assertEqual({call.args[1] for call in self.select.await_args_list}, {"10"})
+                self.assertEqual(self.select.await_count, 1 if code in {"unknown", "expired", "proxy", "tls"} else 5)
                 self.assertEqual(run.courses[0].status, code)
 
     async def test_auth_failure_skips_pending(self):
@@ -196,43 +199,120 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.enter.assert_awaited_once()
         self.assertEqual([c.label for c in run.courses], ["C"] * 3)
 
-    async def test_table_isolation(self):
-        run = Selection({}, [account()])
-        self.activate.side_effect = [EamsError("closed", "closed"), None]
-        await run.run(lambda item: None)
-        self.select.assert_awaited_once_with("9", "12")
-        self.assertEqual([c.status for c in run.courses], ["closed", "selected", "closed"])
+    async def test_activate_all_nonempty_tables_before_submitting(self):
+        user = account()
+        user["tables"].insert(1, {"profileId": "empty", "course_ids": []})
+        run = Selection({}, [user])
+        run.wait = AsyncMock(return_value=True)
+        calls = Mock()
+        calls.attach_mock(self.enter, "enter")
+        calls.attach_mock(self.activate, "activate")
+        calls.attach_mock(self.select, "select")
+        calls.attach_mock(run.wait, "wait")
+        with patch("shiep.selection.ACCOUNT_GAP", 0.2):
+            await run.run(lambda item: None)
+        self.assertEqual(calls.mock_calls, [
+            call.enter(),
+            call.activate("8"), call.wait(0.2), call.activate("9"), call.wait(0.2),
+            call.select("8", "10"), call.wait(0.2), call.select("9", "12"), call.wait(0.2),
+            call.select("8", "11"),
+        ])
 
-    async def test_throttle_respects_retry_after(self):
+    async def test_closed_retries_the_same_request_without_penalty_or_limit(self):
+        for endless in (False, True):
+            with self.subTest(endless=endless):
+                run = Selection({"MAX_ATTEMPTS": 1}, [account()], endless=endless)
+                for request in (self.enter, self.activate, self.select):
+                    request.reset_mock()
+                closed = EamsError("closed", "Not open")
+                self.enter.side_effect = [closed, closed, None]
+                self.activate.side_effect = [closed, closed, None, None]
+                self.select.side_effect = [closed, closed] + [("selected", "ok")] * 3
+                await run.run(lambda item: None)
+                self.assertEqual(self.enter.await_count, 3)
+                self.assertEqual(self.activate.await_args_list, [call("8")] * 3 + [call("9")])
+                self.assertEqual([c.args[1] for c in self.select.await_args_list], ["10"] * 3 + ["12", "11"])
+                first, second, third = run.courses
+                self.assertEqual(first.receipts, ["closed", "closed", "selected"])
+                self.assertEqual([first.attempts, second.attempts, third.attempts], [3, 1, 1])
+                self.assertEqual((first.full_attempts, first.errors, first.penalty), (0, 0, 1))
+
+    async def test_stop_interrupts_wait_for_opening(self):
         run = Selection({}, [account()])
-        self.select.side_effect = EamsError("limited", "slow", 45)
+        self.activate.side_effect = EamsError("closed", "closed", 120)
+        waiting = asyncio.Event()
+        async with asyncio.timeout(2):
+            task = asyncio.create_task(run.run(lambda item: waiting.set() if item.status == "waiting" else None))
+            await waiting.wait()
+            run.stop.set()
+            await task
+        self.activate.assert_awaited_once_with("8")
+        self.select.assert_not_awaited()
+        self.assertEqual([c.status for c in run.courses], ["stopped"] * 3)
+
+    async def test_table_failure_is_isolated_from_other_tables_and_lesson_attempts(self):
+        run = Selection({"MAX_ATTEMPTS": 2}, [account()])
+        self.enter.side_effect = [EamsError("network", "timeout"), None]
+        self.activate.side_effect = [EamsError("unavailable", "503")] * 2 + [None]
+        self.select.side_effect = [EamsError("network", "timeout"), ("selected", "ok")]
+        await run.run(lambda item: None)
+        self.assertEqual(self.activate.await_args_list, [call("8"), call("8"), call("9")])
+        self.assertEqual(self.select.await_args_list, [call("9", "12")] * 2)
+        self.assertEqual([c.status for c in run.courses], ["unavailable", "selected", "unavailable"])
+        self.assertEqual([c.attempts for c in run.courses], [0, 2, 0])
+
+    async def test_retry_after_pauses_the_account_even_when_a_choice_is_exhausted(self):
+        run = Selection({"MAX_ATTEMPTS": 1}, [account()])
+        self.select.side_effect = [EamsError("limited", "slow", 45)] + [("selected", "ok")] * 2
         run.wait = AsyncMock(return_value=True)
         await run.run(lambda item: None)
-        self.assertGreater(run.wait.await_args_list[1].args[0], 44)
-        self.assertEqual(self.select.await_count, 3)
-        self.assertEqual([c.status for c in run.courses], ["limited"] * 3)
+        run.wait.assert_any_await(45)
+        self.assertEqual([c.status for c in run.courses], ["limited", "selected", "selected"])
 
-    async def test_timeout_does_not_repeat_post(self):
-        run = Selection({}, [account()], endless=True)
-        self.select.side_effect = EamsError("unknown", "timeout")
-        await run.run(lambda item: None)
-        self.assertEqual(self.select.await_count, 3)
-        self.assertEqual([c.status for c in run.courses], ["unknown"] * 3)
-
-    async def test_transient_failure_does_not_starve_others(self):
+    async def test_only_consecutive_rate_limits_extend_the_account_gap(self):
         run = Selection({}, [account()])
         run.wait = AsyncMock(return_value=True)
-        self.select.side_effect = [EamsError("unavailable", "503"), *[("selected", "ok")] * 3]
+        self.select.side_effect = [
+            EamsError(code, code) for code in ("limited", "limited", "unavailable", "limited")
+        ] + [("selected", "ok")] * 3
         await run.run(lambda item: None)
-        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "12", "11", "10"])
-        self.assertEqual(run.courses[0].receipts, ["unavailable", "selected"])
+        self.assertEqual(run.wait.await_args_list, [call(1), call(2), call(0), call(1), call(0), call(0)])
+        self.assertEqual([c.status for c in run.courses], ["selected"] * 3)
 
-    async def test_waiting_profile_does_not_block_others(self):
-        run = Selection({}, [account()], endless=True)
-        self.activate.side_effect = [EamsError("closed", "closed"), None]
-        await run.run(lambda item: run.stop.set() if item.status == "selected" else None)
-        self.select.assert_awaited_once_with("9", "12")
-        self.assertEqual([c.status for c in run.courses], ["stopped", "selected", "stopped"])
+    async def test_progressive_order_is_shared_by_errors_and_full_replies(self):
+        user = account()
+        user["tables"] = [{"profileId": "8", "course_ids": [["a", "b"], *"1234567"]}]
+        run = Selection({}, [user])
+        failures = iter(["network", "full", "unavailable", "full", "full", "full", "full"])
+
+        async def submit(profile, course):
+            if course == "a":
+                code = next(failures)
+                raise EamsError(code, code)
+            return "selected", "ok"
+
+        self.select.side_effect = submit
+        await run.run(lambda item: None)
+        self.assertEqual([c.args[1] for c in self.select.await_args_list], "a 1 a 2 a 3 a 4 5 a 6 7 a a b".split())
+        self.assertEqual(run.courses[0].previous, [(7, "full")])
+        self.assertEqual(run.courses[0].penalty, 1)
+
+    async def test_each_choice_has_fresh_attempts_and_penalty(self):
+        user = account()
+        user["tables"] = [{"profileId": "8", "course_ids": [["a", "b", "c"], *"123456"]}]
+        run = Selection({"MAX_ATTEMPTS": 2}, [user])
+        failures = iter(["full", "network", "closed", "full", "error", "full", "full"])
+
+        async def submit(profile, course):
+            if course in {"a", "b"}:
+                code = next(failures)
+                raise EamsError(code, code)
+            return "selected", "ok"
+
+        self.select.side_effect = submit
+        await run.run(lambda item: None)
+        self.assertEqual([c.args[1] for c in self.select.await_args_list], "a 1 a 2 a a b 3 b 4 b c 5 6".split())
+        self.assertEqual(run.courses[0].previous, [(4, "full"), (7, "full")])
 
     async def test_accounts_in_parallel_and_drain_inflight(self):
         run = Selection({}, [account(), account("B")])

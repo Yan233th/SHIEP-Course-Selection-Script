@@ -54,7 +54,7 @@ def retry_after(value: str) -> float:
 
 
 def strip_scripts(text):
-    return re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+    return re.sub(r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
 
 
 def check_response(status: int, text: str, delay: float, *, submitting: bool):
@@ -70,13 +70,13 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError("expired", "Session expired or access denied. Check your cookies")
     if status == 429 or "过快" in text or "请求过于频繁" in text:
         raise EamsError("limited", "Rate limit reached. Pausing this account", delay)
-    if status == 503:
-        raise EamsError("unavailable", "Registrar unavailable (HTTP 503)", delay)
+    if status == 408 or status >= 500:
+        raise EamsError("unavailable", f"Registrar unavailable (HTTP {status})", delay)
     if status != 200:
-        code = "unknown" if submitting and (status >= 500 or status < 300 or status == 408) else "error"
-        raise EamsError(code, f"Registrar returned HTTP {status}")
+        code = "unknown" if submitting and status < 300 else "error"
+        raise EamsError(code, f"Registrar returned HTTP {status}", delay)
     if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
-        raise EamsError("closed", "Enrollment is closed")
+        raise EamsError("closed", "Enrollment is closed", delay)
 
 
 def selection_receipt(text):
@@ -117,7 +117,7 @@ def selection_receipt(text):
     if declined and re.fullmatch(r"[您你]?已经?选过该课程的其他教学班", detail):
         raise EamsError("rejected", "Already enrolled in a different section")
     if re.search(r"失败|错误|fail|error", text, re.I) and not re.search(r"成功|success|选过|[?？]", text, re.I):
-        raise EamsError("error", "Enrollment request failed. Check the portal")
+        raise EamsError("error", "Enrollment request failed")
     raise EamsError("unknown", "Result unclear. Check the portal before retrying")
 
 
@@ -172,13 +172,13 @@ class Registrar:
                 return text
         except aiohttp.ClientSSLError as exc:
             raise EamsError("tls", "TLS connection failed. Check the certificate and network") from exc
-        except (ProxyConnectionError, ProxyError, ProxyTimeoutError) as exc:
+        except ProxyError as exc:
             raise EamsError("proxy", "Proxy connection failed. Check the proxy settings") from exc
+        except (ProxyConnectionError, ProxyTimeoutError) as exc:
+            raise EamsError("network", "Cannot reach the proxy. Check the network or proxy settings") from exc
         except aiohttp.ClientConnectorError as exc:
             raise EamsError("network", "Cannot reach the registrar. Check your network or VPN") from exc
         except (TimeoutError, aiohttp.ClientError, OSError) as exc:
-            if submitting:
-                raise EamsError("unknown", "Incomplete response. Check the portal before retrying") from exc
             raise EamsError("network", "Connection failed or timed out. Check network or VPN") from exc
 
     async def enter(self):
@@ -201,6 +201,7 @@ class Registrar:
             "!batchOperator.action",
             params={"profileId": profile},
             data={"optype": "true", "operator0": f"{course_id}:true:0"},
+            timeout=1.5,
         )
         return selection_receipt(text)
 

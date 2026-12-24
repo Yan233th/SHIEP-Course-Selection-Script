@@ -189,7 +189,7 @@ def print_update(item):
     prefix = f"User {item.label} ({item.profile}) - Course ID"
     if item.status == "sending":
         return
-    if item.status == "queued":
+    if item.status == "queued" and item.previous:
         print(prefix, item.message)
         return
     prefix += f" {item.course_id}:"

@@ -12,7 +12,7 @@ const outcomes = {
   rejected: 'Declined', error: 'Request failed', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
 const tone = status => tones[status] ?? 'failed';
-const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);
+const receiptTone = code => ['closed', 'limited', 'unavailable', 'network', 'error'].includes(code) ? 'retry' : tone(code);
 const selected = new Set();
 const cells = new WeakMap();
 const summaries = [];
@@ -48,8 +48,7 @@ function runResult(item) {
   const offset = attemptOffset(item);
   // Stopping or starting another submission leaves the last result intact.
   const last = receipts.at(-1);
-  const current = status === last || (status === 'waiting' && last === 'closed') ||
-    (status === 'retry' && ['full', 'limited', 'unavailable'].includes(last));
+  const current = status === last || (last && (status === 'waiting' || status === 'retry'));
   if (!current) result.append(detailLine(item.message, attemptCount(item), 'current'));
   let end = receipts.length;
   while (end > 0) {
@@ -275,17 +274,13 @@ function updateSelection() {
 }
 
 function updateMode() {
-  const endless = $('endless').checked;
-  const help = $('mode-help');
-  if (chosen().some(item => item.choices)) {
-    help.textContent = endless
-      ? 'Wait for opening and seats. Only conflicts or restrictions move to the next choice.'
-      : 'Try the next choice if a course is full, conflicts or has a restriction.';
-  } else {
-    help.textContent = endless
-      ? 'Wait for enrollment to open and retry full courses.'
-      : 'Try each table in turn. Full courses won’t be retried.';
-  }
+  const limit = state.config.maxAttempts;
+  const tries = limit === 1 ? 'once' : 'up to ' + limit + ' times';
+  const grouped = chosen().some(item => item.choices);
+  const policy = $('endless').checked
+    ? 'Retry full courses and temporary errors without a limit.'
+    : 'Try full courses ' + tries + (grouped ? ' before moving to the next choice.' : '.');
+  $('mode-help').textContent = policy + (grouped ? ' Conflicts and restrictions skip ahead immediately.' : '');
 }
 
 function showPreview(scope) {
@@ -422,8 +417,7 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
         countLabel(items.length, 'course')))));
     const dirty = state.edits.size > 0;
     $('confirm-detail').textContent = (dirty ? 'All plan changes will be saved first. ' : '') +
-      ($('endless').checked ? 'The run will wait for enrollment to open and retry full courses. ' : '') +
-      'Stopping the run won’t drop any courses.';
+      'The run will wait for enrollment to open. Stopping won’t drop any courses.';
     $('submit-run').textContent = dirty ? 'Save and submit' : 'Submit';
     notice('confirm-status');
     $('confirm-run').showModal();

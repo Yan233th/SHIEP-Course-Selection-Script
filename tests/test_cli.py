@@ -46,10 +46,12 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         config = sample_config(str(target.make_url("/")).rstrip("/"))
+        config["MAX_ATTEMPTS"] = 2
         config["USER_CONFIGS"][0]["tables"][0]["course_ids"] = [["g4", "g2", "g1"], "g5"]
         (directory / "config.toml").write_text(tomli_w.dumps(config))
         self.assertIn("Total checked: 4", await cli(directory, "--check"))
         output = await cli(directory, "--start")
+        self.assertEqual(output.count("Course ID g4: Course full"), 2)
         self.assertIn("Course ID g4: Course full. Trying g2 next", output)
         self.assertIn("Course ID g2: Selection Succeeded!", output)
         self.assertIn("Course ID g5: Selection Succeeded!", output)

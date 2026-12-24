@@ -97,7 +97,8 @@ class Runs:
             line = None
             if item.status != "sending":
                 time = datetime.now().strftime("%H:%M:%S")
-                result = item.message if item.status == "queued" else f"{item.course_id}  {item.message}"
+                switching = item.status == "queued" and item.previous
+                result = item.message if switching else f"{item.course_id}  {item.message}"
                 line = f"{time}  {item.label} / {item.profile} / {result}"
                 run["log"].append(line)
                 del run["log"][:-LOG_LIMIT]

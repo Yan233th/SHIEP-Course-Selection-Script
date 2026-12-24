@@ -9,35 +9,35 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 - A catalog query opens the entry and activates each requested table with `!defaultPage.action` before reading `!data.action`.
 - When available, the query reads `projectId` and `semesterId` from the `qr_script` URL in that same page. It never fetches the script. Different terms across tables suppress the suggestion. Only the saved Inquiry settings control seat requests.
 - Catalog loads and direct seat checks each use the inquiry account for one `!queryStdCount.action` request across the whole project and semester. When the catalog belongs to that account, the client reuses its session. Each lookup replaces seat counts for all tables and plans in the tab. Missing counts become unknown. A failed lookup clears the counts and leaves the catalogs available.
-- Selection opens the entry, activates a table on first use, and submits one lesson per `!batchOperator.action` request. The scheduler can work from saved IDs without downloading a catalog.
+- Selection opens the entry, then activates each nonempty table in configuration order before submitting any courses. With multiple tables, it waits 200 ms after each activation, including the last. Each `!batchOperator.action` POST submits one lesson with a 1.5 s timeout. Selection does not fetch a catalog or seat counts.
 - [course_data.py](shiep/course_data.py) reads JSON and common JavaScript object literals without executing remote code. Numeric strings are accepted for enrollment counts. Missing or malformed counts are reported as unknown.
 
 ## Order and retry behavior
 
-[selection.py](shiep/selection.py) runs accounts concurrently. Within an account it interleaves tables in configuration order, taking the first course from each table, then the second and so on. Submissions are sequential with a 200 ms gap after a response. A delayed course yields to other eligible courses.
+[selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.
 
-| Result | Behavior |
+A fallback group occupies one queue position. Only its current choice can be submitted. Standard mode counts full replies and request errors separately for each choice. Each limit is `MAX_ATTEMPTS` (default 5, including the first attempt). For example, a timeout followed by four full replies leaves one more chance for a seat. **Keep trying** (`--endless`) removes both limits.
+
+| Result | Action |
 | --- | --- |
-| Confirmed or already selected | Finish that course |
-| Full | Finish in standard mode. In continuous mode wait 2, 4, 8, 16 and then 30 seconds between attempts |
-| Table closed | Finish that table in standard mode. In continuous mode wait five seconds before reactivation. Other open tables can proceed |
-| Entry closed | Apply the opening policy to the account |
-| HTTP 503 on submission | Defer that course with increasing delays. Standard mode allows three attempts |
-| Rate limit | Pause the account with increasing delays and respect `Retry-After`. Standard mode stops after three consecutive responses |
-| Expired login, including a session expiry page returned with HTTP 200 | Stop the account and report its pending courses. Update its cookies before retrying |
-| Conflict or explicit enrollment restriction | Finish that course |
-| Request error | Stop the affected request. A generic error does not establish that the course is unavailable |
-| Timeout after submission, mixed success and refusal, or unclear receipt | Mark the result for manual confirmation. Never retry it or submit another choice automatically |
+| Enrollment closed at entry, activation or submission | Repeat the same request in place until enrollment opens or the run stops. No penalty or attempt limit applies |
+| Enrolled or already enrolled | Finish the group |
+| Conflict, credit limit or eligibility restriction | Immediately move to the next choice, or finish if none remains |
+| Full | Defer the choice. At the limit, move to the next choice or finish |
+| Timeout, connection loss, HTTP 408, 5xx or other request error | Defer the choice. At the limit, finish the group without submitting a fallback |
+| Rate limit | Count a request error and pause the account. Consecutive limits extend the pause from 1 to 2, 4, 8, 16 and then 32 seconds |
+| Expired login, invalid credentials, TLS or proxy configuration error | Stop the account and report its pending courses |
+| Mixed or unrecognized result | Leave the group unconfirmed. Check the university portal |
 
-A fallback group occupies one queue position. Only its current choice can be submitted. A full course in standard mode, a conflict or a confirmed restriction advances that position to the next choice. Continuous mode waits on a full choice. A successful or already enrolled choice finishes the group. Request errors and uncertain results never advance it.
+On each deferral, multiply the choice's penalty by 1.2, starting at 1. The integer part is the number of remaining courses to let through, capped at the queue length. The first three deferrals each let one course through. The fourth lets two through. Switching choices resets the penalty and both counters.
 
-The client matches the entire reply against known confirmations and refusal messages. A notice about checking for conflicts or meeting requirements cannot trigger a fallback. Unrecognized results require a check in the university portal.
+Entry and activation retry temporary connection, server and rate-limit errors in place with a separate limit for each page. An entry failure stops that account. A failed table can be skipped while other activated tables proceed. A server-specified `Retry-After` delays the whole account, even when the current choice has exhausted its attempts.
 
-For a retryable course, a floating-point penalty starts at 1 and is multiplied by 1.2 on each deferral. The integer part determines the insertion index in the remaining queue, capped at the queue length. A closed table does not increase the penalty. The scheduler waits until a course is eligible or a stop is requested.
+A timeout can occur after the registrar has accepted a request. Retrying may then return “already enrolled”. If a later reply instead triggers a fallback, both courses could be enrolled. Check the portal after an interrupted or uncertain run.
 
 ## Web lifecycle
 
-The browser sends a configuration revision, selected account labels and the chosen mode. The server reads a fresh plan and rejects stale revisions or duplicate starts. One job runs at a time. Stop targets a specific run ID. It interrupts cooldowns and allows in-flight submissions to return.
+The browser sends a configuration revision, selected account labels and the chosen mode. The server reads a fresh plan and rejects stale revisions or duplicate starts. One job runs at a time. Stop targets a specific run ID. It interrupts waits and allows in-flight submissions to return.
 
 The browser subscribes to server-sent events. A new connection receives a snapshot, then changes to individual courses. The service retains the last run, up to 160 log lines and the latest 24 receipts per course, with the total attempt count. Slow connections receive a fresh snapshot when the pending event queue fills. Closing a browser tab does not cancel a job.
 
