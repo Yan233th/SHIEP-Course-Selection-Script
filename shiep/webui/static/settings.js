@@ -43,21 +43,6 @@ function fillInquiry(reset) {
   notice('inquiry-status');
 }
 
-function showProxy() {
-  const {useProxy, proxy} = network.elements;
-  $('proxy-field').hidden = proxy.disabled = !useProxy.checked;
-  proxy.required = useProxy.checked && !state.config.hasProxy;
-}
-
-function fillNetwork() {
-  const config = state.config;
-  network.elements.origin.value = config.origin;
-  network.elements.useProxy.checked = config.useProxy;
-  network.elements.proxy.value = '';
-  network.elements.proxy.placeholder = config.hasProxy ? 'Leave blank to keep' : 'socks5://127.0.0.1:1080';
-  showProxy();
-}
-
 function appendTable(table) {
   const row = el('div');
   const pid = el('input'), name = el('input');
@@ -270,12 +255,10 @@ export function initSettings({task, save, savePlan}) {
     });
   };
 
-  network.elements.useProxy.onchange = showProxy;
   network.oninput = () => notice('settings-status');
   network.onsubmit = event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(network));
-    data.useProxy = network.elements.useProxy.checked;
     if (new URL(data.origin).origin !== new URL(state.config.origin).origin) {
       if (state.edits.size) return notice('settings-status', 'Save or discard your plan before switching servers.', 'error');
       if (state.config.hasCookies) {
@@ -292,7 +275,10 @@ export function initSettings({task, save, savePlan}) {
   return {
     sync, suggestTerm,
     render(action, serverChanged) {
-      if (!action || action === 'network') fillNetwork();
+      if (!action || action === 'network') {
+        network.elements.origin.value = state.config.origin;
+        network.elements.proxy.value = state.config.proxy;
+      }
       if (!action || action === 'enrollment') enrollment.elements.maxAttempts.value = state.config.maxAttempts;
       if (serverChanged || action === 'inquiry') {
         beforeSuggestion = null;

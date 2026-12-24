@@ -71,19 +71,17 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_proxy_settings_never_proxy_loopback(self):
         form = dict(action="network")
-        await self.post("config", status=400, **form, useProxy=True)
-        await self.post("config", **form, useProxy=True, proxy="http://localhost:9999")
+        self.assertEqual(self.config["proxy"], "")
+        await self.post("config", status=400, **form, proxy="http://localhost")
+        await self.post("config", **form, proxy="http://localhost:9999")
         view = await (await self.client.get("/api/config")).json()
-        self.assertTrue(view["useProxy"] and view["hasProxy"])
+        self.assertEqual(view["proxy"], "http://localhost:9999")
         with patch("shiep.eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
             self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
             catalog = await self.post("catalog", label="林同学", profileId="general")
             self.assertEqual(len(catalog["tables"]["general"]), 6)
-        await self.post("config", **form, useProxy=False)
-        self.assertFalse(self.config["useProxy"])
-        self.assertTrue(self.config["hasProxy"])
-        await self.post("config", **form, useProxy=True)
-        self.assertTrue(self.config["useProxy"])
+        await self.post("config", **form, proxy="")
+        self.assertEqual(self.config["proxy"], "")
 
     async def test_campus_client_uses_configured_proxy_only_when_enabled(self):
         address = "socks5://127.0.0.1:1080"
@@ -101,7 +99,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", action="plan", edits=[
             {"label": "林同学", "profileId": "general", "course_ids": ["g1"]},
         ])
-        form = dict(action="network", useProxy=False)
+        form = dict(action="network", proxy="")
         unchanged = await self.post("config", **form, origin=self.server + "/")
         self.assertTrue(unchanged["hasCookies"])
         self.assertIn("g1", unchanged["accounts"][0]["tables"][0]["details"])
@@ -124,7 +122,6 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post(
             "config",
             action="network",
-            useProxy=True,
             proxy="socks5://127.0.0.1:1080",
         )
         view = await (await self.client.get("/api/config")).json()

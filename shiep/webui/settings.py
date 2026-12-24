@@ -47,6 +47,14 @@ def account_view(user):
     }
 
 
+def proxy_address(config):
+    if not config.get("USE_PROXY"):
+        return ""
+    url = urlsplit(config.get("proxies", {}).get("all", ""))
+    # Keep the host and port (including IPv6 brackets), never the login.
+    return f"{url.scheme}://{url.netloc.rpartition('@')[2]}" if url.netloc else ""
+
+
 def public_config(config):
     return {
         "origin": eams_origin(config),
@@ -54,8 +62,7 @@ def public_config(config):
         "hasCookies": any(u.get("cookies") for u in config.get("USER_CONFIGS", [])),
         "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
         "inquiry": inquiry_settings(config),
-        "useProxy": config.get("USE_PROXY", False),
-        "hasProxy": bool(config.get("proxies", {}).get("all")),
+        "proxy": proxy_address(config),
     }
 
 
@@ -122,21 +129,15 @@ def update_network(config, data):
                     require(data.get("clearCookies") is True, "Confirm clearing cookies before changing server")
                     del user["cookies"]
             config["EAMS_ORIGIN"] = origin
-    enabled = data.get("useProxy")
-    require(type(enabled) is bool)
-    proxy = field(data.get("proxy", ""), optional=True)
+    proxy = field(data.get("proxy"), optional=True)
     if proxy:
-        config.setdefault("proxies", {})["all"] = proxy
-    if enabled or proxy:
-        address = config.get("proxies", {}).get("all", "")
-        require(isinstance(address, str) and address, "Enter a SOCKS5 or HTTP proxy address and port")
         try:
-            url = urlsplit(address)
+            url = urlsplit(proxy)
             require(
                 url.scheme in {"socks5", "http"}
                 and url.hostname
                 and url.port
-                and not any(c.isspace() for c in address)
+                and not any(c.isspace() for c in proxy)
                 and not url.query
                 and not url.fragment
                 and url.path in ("", "/"),
@@ -144,7 +145,10 @@ def update_network(config, data):
             )
         except ValueError as exc:
             raise ConfigError("Invalid proxy address or port") from exc
-    config["USE_PROXY"] = enabled
+    # Saving an unchanged address must preserve any credentials in the file.
+    if proxy != proxy_address(config):
+        config.setdefault("proxies", {})["all"] = proxy
+    config["USE_PROXY"] = bool(proxy)
 
 
 def apply_edit(config, data):

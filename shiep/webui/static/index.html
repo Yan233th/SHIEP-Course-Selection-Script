@@ -180,11 +180,7 @@
           <button class="link push" type="submit" aria-label="Save network settings">Save</button>
         </div>
         <label>Server<input name="origin" type="url" required spellcheck="false"></label>
-        <label class="check"><input type="checkbox" name="useProxy">Use proxy</label>
-        <div id="proxy-field" hidden>
-          <label>Proxy address<input name="proxy" type="password" autocomplete="off" aria-describedby="proxy-hint"></label>
-        <p class="hint" id="proxy-hint">Use a SOCKS5 or HTTP proxy. Local connections always go directly.</p>
-        </div>
+        <label>Proxy address<input name="proxy" type="url" spellcheck="false"></label>
         <p id="settings-status" class="notice" role="status"></p>
       </form>
     </div>

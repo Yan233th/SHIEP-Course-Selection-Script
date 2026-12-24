@@ -47,7 +47,6 @@ class SettingsTests(unittest.TestCase):
         old = self.create()
         self.save(
             action="network",
-            useProxy=True,
             proxy="socks5://secret:password@localhost:8080",
         )
         self.assertNotIn("secret", json.dumps(self.settings.read()[1]))
@@ -94,18 +93,33 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), "existing = true")
         self.assertEqual(list(self.root.iterdir()), [self.path])
 
-    def test_proxy_validation_and_reuse(self):
+    def test_proxy_address_controls_routing(self):
         form = dict(action="network")
-        for address in ("", "bad", "socks5://a b:1080", "http://localhost:70000", "http://localhost"):
+        for address in (None, "bad", "socks5://a b:1080", "http://localhost:70000", "http://localhost"):
             with self.subTest(address=address), self.assertRaises(ConfigError):
-                self.save(**form, useProxy=True, proxy=address)
+                self.save(**form, proxy=address)
             self.assertFalse(self.path.exists())
-        address = "socks5://user:proxy-secret@localhost:1080"
-        self.save(**form, useProxy=True, proxy=address)
-        self.save(**form, useProxy=False)
-        view = self.save(**form, useProxy=True, proxy="")
+        address = "socks5://127.0.0.1:1080"
+        write_config(self.path, {"USE_PROXY": False, "proxies": {"all": address}})
+        self.assertEqual(self.settings.read()[1]["proxy"], "")
+        self.assertEqual(self.save(**form, proxy=address)["proxy"], address)
+        config, _ = self.settings.read()
+        self.assertTrue(config["USE_PROXY"])
+        self.assertEqual(config["proxies"]["all"], address)
+        self.assertEqual(self.save(**form, proxy="  ")["proxy"], "")
+        config, _ = self.settings.read()
+        self.assertFalse(config["USE_PROXY"])
+        self.assertFalse(config["proxies"]["all"])
+
+    def test_proxy_login_stays_private_and_only_on_the_same_address(self):
+        address = "socks5://user:proxy-secret@[::1]:1080"
+        view = self.save(action="network", proxy=address)
+        self.assertEqual(view["proxy"], "socks5://[::1]:1080")
         self.assertNotIn("proxy-secret", json.dumps(view))
+        self.save(action="network", proxy=view["proxy"])
         self.assertEqual(self.settings.read()[0]["proxies"]["all"], address)
+        self.save(action="network", proxy="http://localhost:8080")
+        self.assertEqual(self.settings.read()[0]["proxies"]["all"], "http://localhost:8080")
 
     def test_plan_preserves_unrelated_fields_and_symlink(self):
         target = self.root / "real.toml"
@@ -173,7 +187,7 @@ class SettingsTests(unittest.TestCase):
         self.save(action="inquiry", account="Seats", projectId="7", semesterId="384")
         renamed = self.save(action="account", previous="Seats", label="New", tables=[])
         self.assertEqual(renamed["inquiry"]["account"], "New")
-        self.save(action="network", useProxy=False)
+        self.save(action="network", proxy="")
         self.assertEqual(self.settings.read()[1]["inquiry"], renamed["inquiry"])
         view = self.save(action="remove", label="New")
         self.assertEqual(view["inquiry"], {"account": "", "projectId": "7", "semesterId": "384"})
@@ -199,7 +213,7 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(view))
         self.assertEqual(view["inquiry"], {"account": "A (2)", "projectId": "1", "semesterId": "384"})
         self.assertEqual([t["profileId"] for t in view["accounts"][1]["tables"]], ["10", "12"])
-        self.save(action="network", useProxy=False)
+        self.save(action="network", proxy="")
         saved = tomllib.loads(self.path.read_text())
         self.assertNotIn("INQUIRY_USER_DATA", saved)
         self.assertNotIn("ENROLLMENT_DATA_API_PARAMS", saved)
