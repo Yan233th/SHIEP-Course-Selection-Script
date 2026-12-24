@@ -336,6 +336,20 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run["courses"][0]["receipts"], ["unavailable", "selected"])
         self.assertEqual((await self.post("check"))["g2"]["enrolled"], 23)
 
+    async def test_saved_attempt_limit_applies_to_the_next_run(self):
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": [["g4", "g2"]]}
+        ])
+        self.assertEqual(self.config["maxAttempts"], 5)
+        await self.post("config", action="enrollment", maxAttempts=0, status=400)
+        await self.post("config", action="enrollment", maxAttempts=2)
+        self.assertEqual((await (await self.client.get("/api/config")).json())["maxAttempts"], 2)
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            group, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual(group["receipts"], ["full", "full", "selected"])
+        self.assertEqual(group["previous"], [[2, "full"]])
+
     async def test_releases_one_seat_shared_by_both_accounts(self):
         labels = ["林同学", "陈同学"]
         await self.post(

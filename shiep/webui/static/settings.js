@@ -1,6 +1,7 @@
 import {$, api, button, countLabel, el, meta, notice, planLocked, running, state} from './common.js';
 
-const form = $('editor'), dialog = $('account-dialog'), inquiry = $('inquiry'), network = $('network');
+const form = $('editor'), dialog = $('account-dialog');
+const inquiry = $('inquiry'), enrollment = $('enrollment'), network = $('network');
 const checks = new Map();
 const cookieNames = ['JSESSIONID', 'SERVERNAME'];
 let editing;
@@ -259,6 +260,16 @@ export function initSettings({task, save, savePlan}) {
     });
   };
 
+  enrollment.oninput = () => notice('enrollment-status');
+  enrollment.onsubmit = event => {
+    event.preventDefault();
+    const maxAttempts = enrollment.elements.maxAttempts.valueAsNumber;
+    task('enrollment-status', 'Saving…', async () => {
+      await save({action: 'enrollment', maxAttempts});
+      notice('enrollment-status', 'Enrollment settings saved');
+    });
+  };
+
   network.elements.useProxy.onchange = showProxy;
   network.oninput = () => notice('settings-status');
   network.onsubmit = event => {
@@ -282,6 +293,7 @@ export function initSettings({task, save, savePlan}) {
     sync, suggestTerm,
     render(action, serverChanged) {
       if (!action || action === 'network') fillNetwork();
+      if (!action || action === 'enrollment') enrollment.elements.maxAttempts.value = state.config.maxAttempts;
       if (serverChanged || action === 'inquiry') {
         beforeSuggestion = null;
         $('use-term').hidden = true;
@@ -289,7 +301,7 @@ export function initSettings({task, save, savePlan}) {
       } else if (action === 'account' || action === 'remove') {
         fillInquiry(false);
       }
-      if (action !== 'plan' && action !== 'inquiry') {
+      if (!action || ['account', 'remove', 'network'].includes(action)) {
         checks.clear();
         notice('validation');
         renderAccounts();

@@ -65,7 +65,7 @@ function update(config, {action, label, previous, tables} = {}) {
 }
 
 async function save(data) {
-  if (state.edits.size && !['plan', 'inquiry', 'network'].includes(data.action)) {
+  if (state.edits.size && ['account', 'remove'].includes(data.action)) {
     throw new Error('Save or discard changes to your plan before editing accounts.');
   }
   const config = await api('config', data);

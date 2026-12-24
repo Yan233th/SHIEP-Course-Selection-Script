@@ -12,7 +12,7 @@ Keep navigation links at the same weight on every page. Mark the current page wi
 | --- | --- | --- |
 | Catalog | Account, table, search, seats and course plan | Expand a course for its ID, number, type and enrollment |
 | Enrollment | Accounts, tables, courses, progress and **Stop run** | Open a course for its result or expand **Run log** for recent events |
-| Settings | Accounts, tables, verification results, Inquiry and Network | Open a dialog to edit an account. Enable **Use proxy** to reveal its address field |
+| Settings | Accounts, tables, verification results, Inquiry, Enrollment and Network | Open a dialog to edit an account. Enable **Use proxy** to reveal its address field |
 
 Keep the page white. Separate groups with space and thin rules. Reserve shadows for popovers and dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
 
@@ -20,7 +20,7 @@ Expanding a catalog entry keeps its title, teacher, seat count and **Add** butto
 
 Place search and **Seats available** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, omit the counts and link to Settings from the toolbar and the run preview.
 
-Use the same column widths in Settings. List each account once on the left. Stack **Inquiry** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table.
+Use the same column widths in Settings. List each account once on the left. Stack **Inquiry**, **Enrollment** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table. Show the standard attempt limit beside its label.
 
 In the account editor, clear the **Cookie header** field as soon as the student pastes. Fill both masked fields together. An incomplete or ambiguous paste leaves both values untouched.
 

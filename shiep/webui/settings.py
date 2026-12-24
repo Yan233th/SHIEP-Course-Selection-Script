@@ -153,6 +153,8 @@ def apply_edit(config, data):
             update_account(config, data)
         case "inquiry":
             update_inquiry(config, data)
+        case "enrollment":
+            config["MAX_ATTEMPTS"] = data.get("maxAttempts")
         case "remove":
             label = field(data.get("label"))
             user = get_user(config, label)

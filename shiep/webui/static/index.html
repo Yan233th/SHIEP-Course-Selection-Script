@@ -163,6 +163,17 @@
         <button id="use-term" type="button" class="link" hidden></button>
         <p id="inquiry-status" class="notice" role="status"></p>
       </form>
+      <form id="enrollment" aria-labelledby="enrollment-title" autocomplete="off">
+        <div class="section-head">
+          <h2 id="enrollment-title">Enrollment</h2>
+          <button class="link push" type="submit" aria-label="Save enrollment settings">Save</button>
+        </div>
+        <label>Attempts per choice
+          <input name="maxAttempts" type="number" min="1" step="1" required aria-describedby="attempts-hint">
+        </label>
+        <p class="hint" id="attempts-hint">Standard runs count “course full” and request errors separately. Waiting for enrollment to open doesn’t count.</p>
+        <p id="enrollment-status" class="notice" role="status"></p>
+      </form>
       <form id="network" aria-labelledby="network-title" autocomplete="off">
         <div class="section-head">
           <h2 id="network-title">Network</h2>

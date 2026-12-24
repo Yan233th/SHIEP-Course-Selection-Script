@@ -56,6 +56,19 @@ class SettingsTests(unittest.TestCase):
             self.settings.save({"revision": old["revision"], "action": "remove", "label": "A"})
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_enrollment_limit_is_optional_and_saved_as_an_integer(self):
+        view = self.create()
+        self.assertEqual(view["maxAttempts"], 5)
+        before = self.settings.read()[0]
+        self.assertNotIn("MAX_ATTEMPTS", before)
+        self.assertEqual(self.save(action="enrollment", maxAttempts=2)["maxAttempts"], 2)
+        self.assertEqual(self.settings.read()[0], {**before, "MAX_ATTEMPTS": 2})
+        saved = self.path.read_bytes()
+        for value in (None, 0, -1, True, 2.5, "2"):
+            with self.subTest(value=value), self.assertRaisesRegex(ConfigError, "MAX_ATTEMPTS"):
+                self.save(action="enrollment", maxAttempts=value)
+            self.assertEqual(self.path.read_bytes(), saved)
+
     def test_tables_are_optional_but_removing_plans_requires_confirmation(self):
         view = self.save(action="account", label="A", tables=[])
         self.assertEqual(view["accounts"][0]["tables"], [])

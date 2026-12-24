@@ -165,6 +165,8 @@ aside { align-self: start; scroll-margin-top: 16px; }
 .account-row strong { font-size: 16px; }
 form label:not(.check) { display: block; font-size: 14px; }
 form input:not([type=checkbox]), form select, textarea { width: 100%; margin-top: 6px; }
+#enrollment label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#enrollment input { width: 6em; margin: 0; }
 textarea { resize: vertical; }
 textarea, [popover] { border-radius: clamp(18px, var(--short-side, 0px) * .12, 24px); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
