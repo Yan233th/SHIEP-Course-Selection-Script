@@ -5,6 +5,7 @@
 The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each account has its own `aiohttp.ClientSession`. Redirects are disabled so that login redirects can be reported explicitly.
 
 - Validation opens `stdElectCourse.action`.
+- **Fetch** opens the entry and reads the account's `!innerIndex.action` page for project `1`. Only table IDs and names are extracted. Discovery is independent of Inquiry and does not follow links or load lesson lists.
 - A catalog query opens the entry and activates each requested table with `!defaultPage.action` before reading `!data.action`.
 - Catalog loads and direct seat checks each use the inquiry account for one `!queryStdCount.action` request across the whole project and semester. When the catalog belongs to that account, the client reuses its session. Each lookup replaces seat counts for all tables and plans in the tab. Missing counts become unknown. A failed lookup clears the counts and leaves the catalogs available.
 - Selection opens the entry, activates a table on first use, and submits one lesson per `!batchOperator.action` request. The scheduler can work from saved IDs without downloading a catalog.

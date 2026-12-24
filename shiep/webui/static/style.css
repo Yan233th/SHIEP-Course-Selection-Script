@@ -309,6 +309,7 @@ dialog form > .buttons { margin-top: 24px; }
   #run-options { gap: 8px 14px; }
 }
 @media (max-width: 450px) {
+  #editor-tables .note { display: none; }
   .row:has(.seats) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max-content 1fr; align-items: start; }
   .row:has(.seats) .info { grid-column: 1; grid-row: 1 / 3; }
   .seats, .action { grid-column: 2; }

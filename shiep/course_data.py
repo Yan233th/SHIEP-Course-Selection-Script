@@ -1,7 +1,51 @@
-"""Decode the registrar’s JavaScript data without evaluating code."""
+"""Read registrar HTML and JavaScript data without evaluating code."""
 
 import json
 import re
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
+
+from shiep.config import ConfigError, identifier
+
+
+class ProfileParser(HTMLParser):
+    """The index lists a heading and an election link for each available table."""
+
+    def __init__(self):
+        super().__init__()
+        self.profiles = {}
+        self.heading = ""
+        self.in_heading = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "h2":
+            self.heading = ""
+            self.in_heading = True
+        elif tag == "a":
+            href = dict(attrs).get("href") or ""
+            try:
+                params = parse_qs(urlsplit(href).query)
+                values = params.get("electionProfile.id", [])
+                if len(values) == 1:
+                    pid = identifier(values[0])
+                    self.profiles.setdefault(pid, " ".join(self.heading.split()))
+            except (ValueError, ConfigError):
+                return
+
+    def handle_data(self, data):
+        if self.in_heading:
+            self.heading += data
+
+    def handle_endtag(self, tag):
+        if tag == "h2":
+            self.in_heading = False
+
+
+def parse_profiles(text):
+    parser = ProfileParser()
+    parser.feed(text)
+    parser.close()
+    return [{"profileId": pid, "name": name} for pid, name in parser.profiles.items()]
 
 
 def fix_nonstandard_json(data_str: str) -> str:

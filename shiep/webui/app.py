@@ -8,9 +8,9 @@ from aiohttp import web
 
 from shiep.config import ConfigError, field, require
 from shiep.course_data import profile_ids
-from shiep.eams import EamsError, catalog, fetch_enrollments, validate_account
+from shiep.eams import EamsError, Registrar, catalog, fetch_enrollments, validate_account
 from shiep.webui.runs import Runs
-from shiep.webui.settings import Settings, StaleConfig, get_user
+from shiep.webui.settings import Settings, StaleConfig, account_cookies, get_user
 
 STATIC = Path(__file__).with_name("static")
 
@@ -115,6 +115,12 @@ class Interface:
         config, _ = self.read(field(data.get("revision")))
         async with self.query_lock:
             match request.match_info["action"]:
+                case "tables":
+                    previous = data.get("previous")
+                    user = get_user(config, previous) if previous is not None else {}
+                    async with Registrar(config, {"cookies": account_cookies(user, data)}) as client:
+                        await client.enter()
+                        return web.json_response(await client.tables())
                 case "validate":
                     labels = (
                         [data["label"]]
@@ -180,7 +186,7 @@ def make_app(path=Path("config.toml")):
             web.get(r"/{name:style\.css|app\.js|catalog\.js|settings\.js|board\.js|common\.js}", asset),
             web.get("/api/config", ui.config),
             web.post("/api/config", ui.save),
-            web.post("/api/{action:catalog|check|validate}", ui.query),
+            web.post("/api/{action:tables|catalog|check|validate}", ui.query),
             web.post("/api/runs", ui.start),
             web.post("/api/runs/{id}/stop", ui.stop),
             web.get("/api/events", ui.runs.events),

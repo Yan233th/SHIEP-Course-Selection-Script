@@ -5,6 +5,7 @@ from shiep.course_data import (
     course_info,
     filter_courses,
     parse_course_json,
+    parse_profiles,
     profile_ids,
     seat_counts,
 )
@@ -12,6 +13,22 @@ from shiep.eams import EamsError, Registrar, check_response, retry_after
 
 
 class CourseDataTests(unittest.TestCase):
+    def test_table_names_follow_their_links(self):
+        index = """
+            <h2>Unavailable</h2>
+            <a href="/other?id=17">Other</a>
+            <h2>Arts &amp; <em>Science</em></h2>
+            <a href="table?x=1&amp;electionProfile.id=01">Enter</a>
+            <a href="?electionProfile.id=01">Again</a>
+            <a href="?electionProfile.id=bad%20id">Bad link</a>
+            <h2>Arts &amp; Science</h2><a href="?electionProfile.id=2">Enter</a>
+        """
+        self.assertEqual(parse_profiles(index), [
+            {"profileId": "01", "name": "Arts & Science"},
+            {"profileId": "2", "name": "Arts & Science"},
+        ])
+        self.assertEqual(parse_profiles("<p>No open tables</p>"), [])
+
     def test_legacy_js_and_nested_punctuation(self):
         rows = parse_course_json(
             r"""var a = []; var lessonJSONs = [{id:123,name:'O\'Hare, "A:B"',teachers:'甲',credits:'2',

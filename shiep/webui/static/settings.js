@@ -109,6 +109,7 @@ export function initSettings({task, save, savePlan}) {
     for (const node of document.querySelectorAll('#settings-page button, #editor button:not([data-close])')) {
       node.disabled = locked;
     }
+    for (const node of form.querySelectorAll('input')) node.disabled = locked;
     $('validate-all').disabled = locked || !state.config.accounts.length;
     $('save-pending').hidden = !state.edits.size || running();
     $('config-hint').textContent = running() ? 'You can edit settings when the run ends.'
@@ -143,6 +144,18 @@ export function initSettings({task, save, savePlan}) {
   $('validate-all').onclick = () => validate({});
   $('save-pending').onclick = savePending;
   $('add-account').onclick = () => editAccount();
+  $('fetch-tables').onclick = () => task('edit-status', 'Fetching tables…', async () => {
+    const tables = await api('tables', {
+      previous: editing?.label,
+      JSESSIONID: form.elements.JSESSIONID.value,
+      SERVERNAME: form.elements.SERVERNAME.value,
+    });
+    const existing = new Set(Array.from($('tables').children, row => row.children[0].value.trim()));
+    const added = tables.filter(t => !existing.has(t.profileId));
+    for (const table of added) appendTable(table);
+    notice('edit-status', added.length ? countLabel(added.length, 'table') + ' added'
+      : tables.length ? 'All available tables are already listed.' : 'No tables found. You can add one by ID.');
+  });
   $('add-table').onclick = () => appendTable().focus();
   $('editor-tables').onclick = event => {
     if (event.target.matches('button')) dialog.closedBy = 'closerequest';

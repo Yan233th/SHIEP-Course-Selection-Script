@@ -57,6 +57,15 @@ def public_config(config):
     }
 
 
+def account_cookies(user, data):
+    cookies = user.get("cookies", {}).copy()
+    for key in ("JSESSIONID", "SERVERNAME"):
+        value = cookie_value(key, data.get(key, ""))
+        if value:
+            cookies[key] = value
+    return cookies
+
+
 def update_account(config, data):
     previous = data.get("previous")
     users = config.setdefault("USER_CONFIGS", [])
@@ -88,11 +97,7 @@ def update_account(config, data):
     user["label"] = field(data.get("label"))
     if previous is not None and config.get("INQUIRY", {}).get("account") == previous:
         config["INQUIRY"]["account"] = user["label"]
-    cookies = user.setdefault("cookies", {})
-    for key in ("JSESSIONID", "SERVERNAME"):
-        value = cookie_value(key, data.get(key, ""))
-        if value:
-            cookies[key] = value
+    user["cookies"] = account_cookies(user, data)
 
 
 def update_inquiry(config, data):

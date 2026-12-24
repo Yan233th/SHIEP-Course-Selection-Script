@@ -15,8 +15,8 @@ from aiohttp_socks import (
     ProxyTimeoutError,
 )
 
-from shiep.config import eams_origin, inquiry_settings, is_loopback
-from shiep.course_data import course_info, parse_course_json, profile_ids, seat_counts
+from shiep.config import DEFAULT_PROJECT_ID, eams_origin, inquiry_settings, is_loopback
+from shiep.course_data import course_info, parse_course_json, parse_profiles, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
 
@@ -158,6 +158,10 @@ class Registrar:
         text = await self.request(".action")
         if not text.strip():
             raise EamsError("invalid", "Empty enrollment page. Could not verify the session")
+
+    async def tables(self):
+        text = await self.request("!innerIndex.action", params={"projectId": DEFAULT_PROJECT_ID})
+        return parse_profiles(text)
 
     async def activate(self, profile):
         text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})

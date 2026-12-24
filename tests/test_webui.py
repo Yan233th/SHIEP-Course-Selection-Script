@@ -12,7 +12,7 @@ from shiep.eams import EamsError, Registrar
 from shiep.selection import Selection
 from shiep.webui.app import make_app
 from shiep.webui.runs import LOG_LIMIT
-from simulator.server import make_target, sample_config
+from simulator.server import COOKIES, make_target, sample_config
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -175,6 +175,21 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("runs", status=400, labels=[])
         await self.post("runs", status=400, labels=["林同学"])
         await self.post("runs", status=400, labels=["林同学", " 林同学"])
+
+    async def test_discover_with_unsaved_or_stored_cookies_without_changing_config(self):
+        before = self.config
+        with patch.object(Registrar, "lessons") as lessons, patch.object(Registrar, "enrollments") as seats:
+            tables = await self.post("tables", **COOKIES)
+            self.assertEqual(tables, [
+                {"profileId": "general", "name": "通识选修"},
+                {"profileId": "major", "name": "专业选修"},
+            ])
+            self.assertEqual(await self.post("tables", previous="林同学"), tables)
+            await self.post("tables", status=502, previous="林同学", JSESSIONID="expired")
+            await self.post("tables", status=502)
+            lessons.assert_not_awaited()
+            seats.assert_not_awaited()
+        self.assertEqual(await (await self.client.get("/api/config")).json(), before)
 
     async def test_query_and_partial_failure(self):
         result = await self.post("catalog", label="林同学")

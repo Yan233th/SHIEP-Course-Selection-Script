@@ -13,6 +13,7 @@ COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
 
 ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-student-2"}}
 TERM = {"projectId": "1", "semesterId": "demo-term"}
+TABLES = {"general": "通识选修", "major": "专业选修"}
 
 
 def sample_config(origin):
@@ -22,10 +23,7 @@ def sample_config(origin):
             {
                 "label": label,
                 "cookies": cookies,
-                "tables": [
-                    {"profileId": "general", "name": "通识选修", "course_ids": []},
-                    {"profileId": "major", "name": "专业选修", "course_ids": []},
-                ],
+                "tables": [{"profileId": pid, "name": name, "course_ids": []} for pid, name in TABLES.items()],
             }
             for label, cookies in ACCOUNTS.items()
         ],
@@ -57,6 +55,15 @@ def make_target(*, randomize=True):
 
     async def entry(request):
         return web.Response(text="模拟选课入口")
+
+    async def index(request):
+        if request.query.get("projectId") != TERM["projectId"]:
+            raise web.HTTPBadRequest()
+        rows = "".join(
+            f'<div><h2>{name}</h2><div><a href="{BASE}!defaultPage.action?electionProfile.id={pid}">'
+            'Enter</a></div></div>' for pid, name in TABLES.items()
+        )
+        return web.Response(text=f'<div class="ajax_container">{rows}</div>', content_type="text/html")
 
     async def profile(request):
         if request.query.get("electionProfile.id") not in profiles:
@@ -122,6 +129,7 @@ def make_target(*, randomize=True):
     app.add_routes(
         [
             web.get(BASE + ".action", entry),
+            web.get(BASE + "!innerIndex.action", index),
             web.get(BASE + "!defaultPage.action", profile),
             web.get(BASE + "!data.action", lessons),
             web.get(BASE + "!queryStdCount.action", counts),
