@@ -134,14 +134,14 @@ def update_network(config, data):
         try:
             url = urlsplit(proxy)
             require(
-                url.scheme in {"socks5", "http"}
+                url.scheme in {"socks5", "socks5h", "http"}
                 and url.hostname
                 and url.port
                 and not any(c.isspace() for c in proxy)
                 and not url.query
                 and not url.fragment
                 and url.path in ("", "/"),
-                "Enter a valid SOCKS5 or HTTP proxy address and port",
+                "Enter a valid socks5://, socks5h:// or http:// proxy address and port",
             )
         except ValueError as exc:
             raise ConfigError("Invalid proxy address or port") from exc

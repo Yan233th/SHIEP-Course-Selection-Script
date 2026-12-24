@@ -94,6 +94,13 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with Registrar(config, user):
                 connector.assert_called_once()
 
+    async def test_socks5h_uses_proxy_dns(self):
+        address = "socks5h://user:pass@[::1]:1080"
+        config = {"USE_PROXY": True, "proxies": {"all": address}}
+        with patch("shiep.eams.ProxyConnector.from_url", return_value=None) as connector:
+            async with Registrar(config, {"cookies": COOKIES}):
+                connector.assert_called_once_with("socks5://user:pass@[::1]:1080", rdns=True)
+
     async def test_switch_server_requires_confirmation_and_detaches_credentials(self):
         await self.post("catalog", label="林同学", profileId="general")
         await self.post("config", action="plan", edits=[

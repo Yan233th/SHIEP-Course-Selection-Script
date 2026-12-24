@@ -6,6 +6,7 @@ import time
 from email.utils import parsedate_to_datetime
 from html import unescape
 from http.cookies import CookieError
+from urllib.parse import urlsplit
 
 import aiohttp
 from aiohttp_socks import (
@@ -123,6 +124,20 @@ def selection_receipt(text):
     raise EamsError("unknown", "Result unclear. Check the portal before retrying")
 
 
+def proxy_connector(config, origin):
+    if not config.get("USE_PROXY") or is_loopback(origin):
+        return None
+    try:
+        address = config["proxies"]["all"]
+        url = urlsplit(address)
+        if url.scheme == "socks5h":
+            # aiohttp-socks takes remote DNS as an option on a socks5 URL.
+            return ProxyConnector.from_url(url._replace(scheme="socks5").geturl(), rdns=True)
+        return ProxyConnector.from_url(address)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise EamsError("proxy", "Invalid proxy address. Check the proxy settings") from exc
+
+
 class Registrar:
     def __init__(self, config, user):
         self.config = config
@@ -134,12 +149,7 @@ class Registrar:
         cookies = self.user.get("cookies")
         if not cookies or not cookies.get("JSESSIONID") or not cookies.get("SERVERNAME"):
             raise EamsError("missing", "Enter JSESSIONID and SERVERNAME")
-        connector = None
-        if self.config.get("USE_PROXY") and not is_loopback(self.origin):
-            try:
-                connector = ProxyConnector.from_url(self.config["proxies"]["all"])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise EamsError("proxy", "Invalid proxy address. Check the proxy settings") from exc
+        connector = proxy_connector(self.config, self.origin)
         try:
             self.session = aiohttp.ClientSession(
                 connector=connector, headers=request_headers(self.origin), cookies=cookies

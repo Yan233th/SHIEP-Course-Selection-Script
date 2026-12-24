@@ -112,9 +112,9 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(config["proxies"]["all"])
 
     def test_proxy_login_stays_private_and_only_on_the_same_address(self):
-        address = "socks5://user:proxy-secret@[::1]:1080"
+        address = "socks5h://user:proxy-secret@[::1]:1080"
         view = self.save(action="network", proxy=address)
-        self.assertEqual(view["proxy"], "socks5://[::1]:1080")
+        self.assertEqual(view["proxy"], "socks5h://[::1]:1080")
         self.assertNotIn("proxy-secret", json.dumps(view))
         self.save(action="network", proxy=view["proxy"])
         self.assertEqual(self.settings.read()[0]["proxies"]["all"], address)

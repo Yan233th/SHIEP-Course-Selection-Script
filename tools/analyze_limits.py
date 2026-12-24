@@ -1,16 +1,13 @@
 import asyncio
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
 
 from shiep.cli import choose_catalog_account, load_config
-from shiep.config import eams_origin, is_loopback
-from shiep.eams import request_headers
+from shiep.config import eams_origin
+from shiep.eams import proxy_connector, request_headers
 
 config = load_config()
-proxies = config.get("proxies", {})
 origin = eams_origin(config)
-USE_PROXY = config.get("USE_PROXY", False) and not is_loopback(origin)
 elect_url = f"{origin}/eams/stdElectCourse"
 headers = request_headers(origin)
 
@@ -34,7 +31,7 @@ async def main():
         "DEFAULT": f"{elect_url}!defaultPage.action?electionProfile.id={pid}",
         "DATA": f"{elect_url}!data.action?profileId={pid}",
     }
-    connector = ProxyConnector.from_url(proxies.get("all")) if USE_PROXY and proxies.get("all") else None
+    connector = proxy_connector(config, origin)
     async with aiohttp.ClientSession(connector=connector, cookies=user["cookies"]) as session:
         print(f"Testing ProfileID: {pid}\n")
 
