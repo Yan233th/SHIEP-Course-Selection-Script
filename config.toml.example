@@ -1,6 +1,3 @@
-# Registrar server. Omit this line to use the university server.
-EAMS_ORIGIN = "https://jw.shiep.edu.cn"
-
 # Standard mode, per choice. Full replies and request errors count separately.
 # Waiting for enrollment to open never counts.
 MAX_ATTEMPTS = 5

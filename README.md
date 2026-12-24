@@ -10,7 +10,7 @@ Install Python 3.12+ and `uv`, then run from the project root.
 uv run --frozen main.py --web
 ```
 
-Open [127.0.0.1:8765](http://127.0.0.1:8765/) and check the registrar address in the header. The default is `jw.shiep.edu.cn`. The machine running Python needs campus network or VPN access. Opening the UI reads local configuration. Confirming a run sends selections to the configured server. To try a temporary setup first, see [Local simulator](#local-simulator).
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). The default registrar is `https://jw.shiep.edu.cn`. The machine running Python needs campus network or VPN access. Opening the UI reads local configuration. The header shows the host only for a custom registrar. Check the destination in the confirmation dialog before submitting a run.
 
 The server binds to `127.0.0.1`. For an SSH session, forward the port from your own computer, for example with `ssh -N -L 8765:127.0.0.1:8765 user@server`. The UI has no separate login. Use a trusted machine where other local users cannot access the port. Anyone who can reach the service can use the configured accounts. Keep it off public networks.
 
@@ -38,7 +38,6 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 - **Attempts** — Set **Settings → Enrollment → Attempts per choice** or edit `MAX_ATTEMPTS` at the top of the file. Use a positive integer (default `5`, including the first attempt). Each choice counts full replies and request errors separately. Errors alone never select a fallback. **Keep trying** removes both limits. Both modes wait for enrollment to open without using attempts or changing the order.
 - **Inquiry** — Set `[INQUIRY].account` to the unique label of any account in `USER_CONFIGS`. This account can have no tables, empty tables or its own course plan. The web UI keeps the reference in sync when you rename an account. Deleting the referenced account turns seat counts off.
 - **Seat counts** — **Load courses** can detect the project and semester from a table page. In **Inquiry**, review the suggestions, choose an account and save. Loading again preserves your account choice and manually entered IDs. Select **Use detected** to replace existing IDs. If detection is unavailable, copy `semesterId` and check `projectId` (default `"1"`) in the `queryStdCount.action` request in the Network panel. Each lookup covers the whole project and semester. You can browse and submit with seat counts off. CLI `--inquire` prints detected IDs without saving them.
-- **Server** — Under **Settings → Network**, enter a trusted HTTPS origin without a path. HTTP is allowed only on loopback. Switching servers in the UI requires confirmation to clear saved cookies and keeps all plans. When editing `EAMS_ORIGIN` manually at the top of the file, replace the cookies yourself. Both interfaces send them to the configured server.
 - **Proxy** — In **Settings → Network**, enter a proxy address reachable from the Python server, such as `socks5h://127.0.0.1:1080`. Both `socks5h://` and `socks5://` let the proxy resolve the registrar hostname. HTTP proxies use `http://`. Clear the field and save to connect directly. The UI sets `USE_PROXY` and `proxies.all` together. Saved proxy credentials stay on the server while the address is unchanged. Loopback requests always connect directly.
 - **TLS** — HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
@@ -71,7 +70,9 @@ This runs the same UI on port 8765 with an isolated, temporary configuration and
 
 Each account gets HTTP 503 on its first attempt at `g3`. For other courses with open seats, each account has a 20% chance of getting a single 503. The first time `m2` reports that it’s full, a student drops the course after a random delay of 1–5 seconds. Only one account can take that seat. The course `g4` stays full. Use **Stop run** to stop waiting.
 
-For a standalone registrar, run `uv run --frozen python -m simulator`. It listens at `http://127.0.0.1:8766`. Both commands accept `--port`. Use a separate TOML file with this origin and the [sample accounts and term](simulator/server.py).
+For a standalone registrar, run `uv run --frozen python -m simulator`. Both commands accept `--port`. To use the standalone registrar on its default port, put `EAMS_ORIGIN = "http://127.0.0.1:8766"` at the top of a separate test `config.toml` with the [sample accounts and term](simulator/server.py).
+
+The CLI and web UI send the cookies in that file to the configured registrar. Use only trusted HTTPS origins without a path. HTTP is allowed on loopback only.
 
 Add `--opens-in 90` to either command to delay enrollment for 90 seconds from startup. You can fetch tables, load courses and check counts immediately. Start a run before opening to watch the first choice wait in place. The same run continues when the simulator opens. Without this option, enrollment opens immediately.
 

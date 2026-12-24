@@ -96,7 +96,6 @@ function openEditor(account) {
   for (const key of cookieNames) {
     form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : '';
   }
-  $('cookie-host').textContent = new URL(state.config.origin).host;
   selectCookieTab($('paste-tab'));
   syncCookies();
   dialog.showModal();
@@ -300,29 +299,18 @@ export function initSettings({task, save, savePlan}) {
   network.oninput = () => notice('settings-status');
   network.onsubmit = event => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(network));
-    if (new URL(data.origin).origin !== new URL(state.config.origin).origin) {
-      if (state.edits.size) return notice('settings-status', 'Save or discard your plan before switching servers.', 'error');
-      if (state.config.hasCookies) {
-        if (!confirm('Changing the server clears saved cookies for all accounts. Keep plans and continue?')) return;
-        data.clearCookies = true;
-      }
-    }
     task('settings-status', 'Saving…', async () => {
-      await save({action: 'network', ...data});
+      await save({action: 'network', proxy: network.elements.proxy.value});
       notice('settings-status', 'Network settings saved');
     });
   };
 
   return {
     sync, suggestTerm,
-    render(action, serverChanged) {
-      if (!action || action === 'network') {
-        network.elements.origin.value = state.config.origin;
-        network.elements.proxy.value = state.config.proxy;
-      }
+    render(action) {
+      if (!action || action === 'network') network.elements.proxy.value = state.config.proxy;
       if (!action || action === 'enrollment') enrollment.elements.maxAttempts.value = state.config.maxAttempts;
-      if (serverChanged || action === 'inquiry') {
+      if (!action || action === 'inquiry') {
         beforeSuggestion = null;
         $('use-term').hidden = true;
         fillInquiry(true);

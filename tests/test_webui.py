@@ -76,6 +76,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", **form, proxy="http://localhost:9999")
         view = await (await self.client.get("/api/config")).json()
         self.assertEqual(view["proxy"], "http://localhost:9999")
+        self.assertEqual(view["origin"], self.server)
+        self.assertFalse(view["isDefaultOrigin"])
         with patch("shiep.eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
             self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
             catalog = await self.post("catalog", label="林同学", profileId="general")
@@ -101,23 +103,17 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with Registrar(config, {"cookies": COOKIES}):
                 connector.assert_called_once_with("socks5://user:pass@[::1]:1080", rdns=True)
 
-    async def test_switch_server_requires_confirmation_and_detaches_credentials(self):
-        await self.post("catalog", label="林同学", profileId="general")
-        await self.post("config", action="plan", edits=[
-            {"label": "林同学", "profileId": "general", "course_ids": ["g1"]},
-        ])
-        form = dict(action="network", proxy="")
-        unchanged = await self.post("config", **form, origin=self.server + "/")
-        self.assertTrue(unchanged["hasCookies"])
-        self.assertIn("g1", unchanged["accounts"][0]["tables"][0]["details"])
-        await self.post("config", **form, status=400, origin="https://other.example")
-        view = await self.post("config", **form, origin="https://other.example", clearCookies=True)
-        self.assertEqual(view["origin"], "https://other.example")
-        self.assertFalse(view["hasCookies"])
-        self.assertFalse(any(a["configured"] for a in view["accounts"]))
-        table = view["accounts"][0]["tables"][0]
-        self.assertEqual(table["course_ids"], ["g1"])
-        self.assertEqual(table["details"], {})
+    async def test_network_settings_cannot_redirect_saved_accounts(self):
+        await self.post(
+            "config",
+            status=400,
+            action="network",
+            proxy="http://localhost:9999",
+            origin="https://other.example",
+            clearCookies=True,
+        )
+        self.assertEqual(await (await self.client.get("/api/config")).json(), self.config)
+        self.assertEqual([row["status"] for row in await self.post("validate")], ["valid", "valid"])
 
     async def test_proxy_edit_preserves_titles_for_reload_and_selection(self):
         await self.post("catalog", label="林同学", profileId="general")
@@ -145,6 +141,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 async with client.get("/api/config") as response:
                     config = await response.json()
                     self.assertEqual(config["origin"], "https://jw.shiep.edu.cn")
+                    self.assertTrue(config["isDefaultOrigin"])
                     self.assertEqual(config["accounts"], [])
                 for name in (
                     "",

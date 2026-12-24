@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from shiep.config import (
     DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_ORIGIN,
     DEFAULT_PROJECT_ID,
     ConfigError,
     cookie_value,
@@ -56,10 +57,11 @@ def proxy_address(config):
 
 
 def public_config(config):
+    origin = eams_origin(config)
     return {
-        "origin": eams_origin(config),
+        "origin": origin,
+        "isDefaultOrigin": origin == DEFAULT_ORIGIN,
         "maxAttempts": config.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS),
-        "hasCookies": any(u.get("cookies") for u in config.get("USER_CONFIGS", [])),
         "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
         "inquiry": inquiry_settings(config),
         "proxy": proxy_address(config),
@@ -121,14 +123,7 @@ def update_inquiry(config, data):
 
 
 def update_network(config, data):
-    if "origin" in data:
-        origin = eams_origin({"EAMS_ORIGIN": data["origin"]})
-        if origin != eams_origin(config):
-            for user in config.get("USER_CONFIGS", []):
-                if user.get("cookies"):
-                    require(data.get("clearCookies") is True, "Confirm clearing cookies before changing server")
-                    del user["cookies"]
-            config["EAMS_ORIGIN"] = origin
+    require("origin" not in data, "The registrar address is read-only. Reload the page.")
     proxy = field(data.get("proxy"), optional=True)
     if proxy:
         try:

@@ -105,6 +105,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.save(**form, proxy=address)["proxy"], address)
         config, _ = self.settings.read()
         self.assertTrue(config["USE_PROXY"])
+        self.assertNotIn("EAMS_ORIGIN", config)
         self.assertEqual(config["proxies"]["all"], address)
         self.assertEqual(self.save(**form, proxy="  ")["proxy"], "")
         config, _ = self.settings.read()
@@ -235,6 +236,8 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual([t["course_ids"] for t in tables], [["7"], [], []])
 
     def test_registrar_origins(self):
+        write_config(self.path, {"EAMS_ORIGIN": "https://JW.SHIEP.EDU.CN:443/"})
+        self.assertTrue(self.settings.read()[1]["isDefaultOrigin"])
         for origin, expected in [
             ("https://EXAMPLE.org:443/", "https://example.org"),
             ("https://example.org:8443", "https://example.org:8443"),

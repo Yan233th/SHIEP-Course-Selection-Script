@@ -15,7 +15,7 @@
       <a href="#run" id="run-link">Enrollment</a>
       <a href="#settings">Settings</a>
     </nav>
-    <span class="note" id="environment"></span>
+    <span class="note" id="environment" hidden></span>
   </header>
   <noscript>Enable JavaScript and reload this page.</noscript>
   <p class="notice" id="fatal" role="alert"></p>
@@ -179,7 +179,6 @@
           <h2 id="network-title">Network</h2>
           <button class="link push" type="submit" aria-label="Save network settings">Save</button>
         </div>
-        <label>Server<input name="origin" type="url" required spellcheck="false"></label>
         <label>Proxy address<input name="proxy" type="url" spellcheck="false" placeholder="Leave blank to connect directly"></label>
         <p id="settings-status" class="notice" role="status"></p>
       </form>
@@ -190,7 +189,7 @@
     <form id="editor" autocomplete="off">
       <div class="buttons">
         <h2 id="editor-title">Add account</h2>
-        <span class="note push" id="cookie-host"></span>
+        <span class="note push" id="cookie-host" hidden></span>
       </div>
       <label>Account name<input name="label" required></label>
       <div id="cookies">

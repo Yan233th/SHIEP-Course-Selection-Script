@@ -4,7 +4,7 @@ In the [simulator](README.md#local-simulator), search for `no=GE101`. Both secti
 
 ## Page hierarchy
 
-Use the page names as navigation. The active link supplies the browser title. Reserve the rest of the header for the registrar host and port so students can always see where submissions will go.
+Use the page names as navigation. The active link supplies the browser title. Show the registrar host and port in the header and account editor only when the destination differs from the university default.
 
 Keep navigation links at the same weight on every page. Mark the current page with navy text and an underline. Place the blue running indicator in the gap after **Enrollment**. Reserve the scrollbar gutter so switching between short and long pages keeps every link in place.
 
@@ -20,7 +20,7 @@ Expanding a catalog entry keeps its title, teacher, seat count and **Add** butto
 
 Place search and **Seats available** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, omit the counts and link to Settings from the toolbar and the run preview.
 
-Use the same column widths in Settings. List each account once on the left. Stack **Inquiry**, **Enrollment** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table. Show the standard attempt limit beside its label. Keep both server and proxy addresses visible. An empty proxy field means a direct connection.
+Use the same column widths in Settings. List each account once on the left. Stack **Inquiry**, **Enrollment** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table. Show the standard attempt limit beside its label. Give **Network** a single proxy address field. Leave it empty for a direct connection.
 
 Keep the account name and **Course tables** visible in both modes. The tabs change only how cookies are entered. Give both panels the same grid cell so the taller panel sets the height and switching tabs keeps the dialog and its controls in place.
 

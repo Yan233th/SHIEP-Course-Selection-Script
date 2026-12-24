@@ -30,11 +30,6 @@ async function task(status, title, work) {
 
 function update(config, {action, label, previous, tables} = {}) {
   const before = state.config?.inquiry;
-  const serverChanged = state.config?.origin !== config.origin;
-  if (serverChanged) {
-    state.catalogs.clear();
-    notice('catalog-status');
-  }
   const {account, projectId, semesterId} = config.inquiry;
   let preferred = state.account?.label;
   if (action === 'account' && (previous === preferred || (!previous && tables.length))) {
@@ -48,7 +43,7 @@ function update(config, {action, label, previous, tables} = {}) {
     state.catalogs.delete(action === 'account' ? previous : label);
     notice('catalog-status');
   }
-  if (serverChanged || !before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
+  if (!before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
       (action === 'account' && account === previous)) {
     state.counts = {};
     $('available').checked = false;
@@ -57,9 +52,7 @@ function update(config, {action, label, previous, tables} = {}) {
   const enabled = hasInquiry();
   $('check').hidden = $('check-all').hidden = $('seat-filter').hidden = !enabled;
   $('setup-seats').hidden = $('setup-check').hidden = enabled;
-  $('environment').textContent = new URL(config.origin).host;
-  $('environment').title = config.origin;
-  settings.render(action, serverChanged);
+  settings.render(action);
   catalog.render();
   sync();
 }
@@ -180,7 +173,16 @@ window.addEventListener('beforeunload', event => {
 });
 
 try {
-  update(await api('config'));
+  const config = await api('config');
+  if (!config.isDefaultOrigin) {
+    const host = new URL(config.origin).host;
+    for (const hint of [$('environment'), $('cookie-host')]) {
+      hint.textContent = host;
+      hint.title = config.origin;
+      hint.hidden = false;
+    }
+  }
+  update(config);
   window.addEventListener('hashchange', route);
   route();
 } catch (error) {
