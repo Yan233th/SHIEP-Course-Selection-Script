@@ -5,6 +5,7 @@ const PAGE_SIZE = 40;
 const expanded = new WeakSet();
 const fields = ['id', 'no', 'name', 'teacher', 'type', 'credits', 'enrolled', 'limit'];
 const profile = $('profile'), account = $('account'), search = $('search');
+const toggleDetails = $('toggle-details');
 let page = 0, visible = [];
 
 function profiles() {
@@ -79,6 +80,17 @@ function syncActions(locked) {
   }
 }
 
+function setExpanded(course, open) {
+  if (open) expanded.add(course);
+  else expanded.delete(course);
+}
+
+function syncExpansion() {
+  const allOpen = visible.length > 0 && visible.every(course => expanded.has(course));
+  toggleDetails.ariaExpanded = String(allOpen);
+  toggleDetails.textContent = allOpen ? 'Collapse all' : 'Expand all';
+}
+
 function drawResults(reset = true) {
   if (reset) page = 0;
   const query = search.value.trim().toLowerCase();
@@ -91,7 +103,8 @@ function drawResults(reset = true) {
   const count = all.length === visible.length ? visible.length : visible.length + ' of ' + all.length;
   $('count').textContent = loaded ? meta(count,
     loaded < scope.length ? loaded + ' of ' + scope.length + ' tables loaded' : '') : '';
-  $('export').disabled = !visible.length;
+  toggleDetails.disabled = $('export').disabled = !visible.length;
+  syncExpansion();
   const empty = $('course-empty');
   empty.replaceChildren();
   if (!profiles().length) {
@@ -110,7 +123,11 @@ function drawResults(reset = true) {
     const seats = capacity(course);
     const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
     info.open = expanded.has(course);
-    info.ontoggle = () => info.open ? expanded.add(course) : expanded.delete(course);
+    info.ontoggle = () => {
+      if (!info.isConnected || info.open === expanded.has(course)) return;
+      setExpanded(course, info.open);
+      syncExpansion();
+    };
     const profileName = !profile.value ? tableName(tableFor(profileId)) : '';
     summary.append(el('span', 'course-name', name || 'Course ID ' + id),
       el('span', 'meta', meta(teacher, profileName, creditLabel(credits))));
@@ -348,6 +365,12 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
   };
   search.oninput = () => drawResults();
   $('available').onchange = () => drawResults();
+  toggleDetails.onclick = () => {
+    const open = toggleDetails.ariaExpanded !== 'true';
+    for (const course of visible) setExpanded(course, open);
+    for (const info of $('results').querySelectorAll('details')) info.open = open;
+    syncExpansion();
+  };
   $('export').onclick = exportCSV;
   $('query').onclick = () => query(filteredProfiles());
   $('prev').onclick = () => { page--; drawResults(false); $('search').focus(); };

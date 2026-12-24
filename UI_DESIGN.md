@@ -16,7 +16,9 @@ Keep navigation links at the same weight on every page. Mark the current page wi
 
 Keep the page white. Separate groups with space and thin rules. Reserve shadows for popovers and dialogs. Use system sans-serif for catalog titles (16px), controls (14px) and supporting text (13px). Set section headings in serif and changing counts in tabular figures.
 
-Expanding a catalog entry keeps its title, teacher, seat count and **Add** button in place. Wrap each ID with its label. Show **Check seats** results just below the run controls so they stay in view even with a long plan. Lead with the title and teacher and align counts on the right.
+Expanding a catalog entry keeps its title, teacher, seat count and **Add** button in place. Wrap each ID with its label. Put **Expand all** beside **Export CSV**. Both act on the filtered results across pages. Switch to **Collapse all** when every matching course is open.
+
+Show **Check seats** results just below the run controls so they stay in view even with a long plan. Lead with the title and teacher and align counts on the right.
 
 Place search and **Seats available** in the toolbar above both columns. Align **Courses** and **Course plan** on the same baseline. Keep both columns on the same account. When seat counts are off, omit the counts and link to Settings from the toolbar and the run preview.
 

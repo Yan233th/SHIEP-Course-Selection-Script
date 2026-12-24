@@ -47,7 +47,10 @@
         <div class="section-head">
           <h2 id="list-title">Courses</h2>
           <span id="count" class="note" role="status"></span>
-          <button class="link push" id="export" disabled>Export CSV</button>
+          <div class="buttons push">
+            <button class="link" id="toggle-details" aria-controls="results" disabled>Expand all</button>
+            <button class="link" id="export" disabled>Export CSV</button>
+          </div>
         </div>
         <ul id="results"></ul>
         <p class="empty" id="course-empty"></p>

@@ -126,6 +126,7 @@ nav a:hover { color: var(--blue); }
 .glass { position: relative; width: 13px; height: 13px; border: 1.6px solid var(--muted); border-radius: 50%; flex: none; }
 .glass::after { content: ""; position: absolute; width: 6px; height: 1.6px; background: var(--muted); right: -5px; bottom: -2px; transform: rotate(48deg); }
 .search input[type=search] { width: 100%; height: 40px; border: 0; padding: 0; outline: 0; }
+#toggle-details { min-width: 10ch; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.3em; gap: 18px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--rule); }
 .row:has(.seats) { grid-template-columns: minmax(0, 1fr) auto 4.3em; }
 .info { margin-inline-start: 14px; }
