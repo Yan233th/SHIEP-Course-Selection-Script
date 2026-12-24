@@ -14,6 +14,8 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 
 ## Order and retry behavior
 
+The registrar can list tables, activate a table, and serve lessons and seat counts before enrollment opens. A submission in that state can return HTTP 200 with an HTML receipt reading `操作失败:当前选课不开放`. The scheduler waits on the same lesson. Run the [local simulator](README.md#local-simulator) with `--opens-in 90` to exercise this transition.
+
 [selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.
 
 A fallback group occupies one queue position. Only its current choice can be submitted. Standard mode counts full replies and request errors separately for each choice. Each limit is `MAX_ATTEMPTS` (default 5, including the first attempt). For example, a timeout followed by four full replies leaves one more chance for a seat. **Keep trying** (`--endless`) removes both limits.

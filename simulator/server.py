@@ -112,7 +112,12 @@ def make_target(*, randomize=True, opens_in=0):
         ):
             raise web.HTTPBadRequest()
         if time() < opens_at:
-            return web.Response(text="操作失败:当前选课不开放", content_type="text/html")
+            # The registrar returns an HTML receipt with HTTP 200 even when closed.
+            page = (
+                "<div><table><tr><td>操作失败:当前选课不开放</td></tr></table></div>"
+                "<script>void 0;</script>"
+            )
+            return web.Response(text=page, content_type="text/html")
         course = catalog[course_id]
         selection = (request.cookies["JSESSIONID"], course_id)
         status = 200

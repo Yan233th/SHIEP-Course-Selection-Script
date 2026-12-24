@@ -37,6 +37,18 @@ class SimulatorTests(unittest.IsolatedAsyncioTestCase):
         numeric = next(row for row in rows if isinstance(row["id"], int))
         self.assertEqual(seats[str(numeric["id"])]["lc"], numeric["limitCount"])
 
+    async def test_closed_submission_is_an_html_receipt_with_http_200(self):
+        target = TestServer(make_target(opens_in=60))
+        client = await self.enterAsyncContext(TestClient(target, cookies=COOKIES))
+        response = await client.post(
+            BASE + "!batchOperator.action",
+            params={"profileId": "major"},
+            data={"optype": "true", "operator0": "910001:true:0"},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "text/html")
+        self.assertIn("<td>操作失败:当前选课不开放</td>", await response.text())
+
     async def test_only_submissions_wait_for_opening(self):
         clock = self.enterContext(patch("simulator.server.time", return_value=1000))
         target = await self.enterAsyncContext(TestServer(make_target(randomize=False, opens_in=10)))
