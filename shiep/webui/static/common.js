@@ -29,10 +29,11 @@ export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filte
 export const state = {
   config: null, account: null,
   catalogs: new Map(), counts: {}, edits: new Map(),
-  run: null, connected: false, busy: false,
+  run: null, connected: false, busy: false, grouping: false,
 };
 
 export const running = () => ['running', 'stopping'].includes(state.run?.state);
+export const planLocked = () => state.busy || running() || state.grouping;
 export const hasInquiry = () => !!(state.config.inquiry.account && state.config.inquiry.semesterId);
 // Saving settings replaces the config objects while drafts stay in this tab.
 export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);

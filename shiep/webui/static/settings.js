@@ -1,4 +1,4 @@
-import {$, api, button, countLabel, el, meta, notice, running, state} from './common.js';
+import {$, api, button, countLabel, el, meta, notice, planLocked, running, state} from './common.js';
 
 const form = $('editor'), dialog = $('account-dialog'), inquiry = $('inquiry'), network = $('network');
 const checks = new Map();
@@ -155,12 +155,13 @@ export function initSettings({task, save, savePlan}) {
   }
 
   function sync() {
-    const locked = state.busy || running();
+    const locked = planLocked();
     for (const node of document.querySelectorAll('#settings-page button, #editor button:not([data-close])')) {
       node.disabled = locked;
     }
     for (const node of form.querySelectorAll('input')) node.disabled = locked;
     $('validate-all').disabled = locked || !state.config.accounts.length;
+    $('settings-note').hidden = state.grouping;
     $('save-pending').hidden = !state.edits.size || running();
     $('config-hint').textContent = running() ? 'You can edit settings when the run ends.'
       : state.edits.size ? 'Save your plan before editing accounts.'

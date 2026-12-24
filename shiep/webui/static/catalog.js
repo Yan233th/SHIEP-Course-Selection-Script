@@ -1,4 +1,4 @@
-import {$, api, button, capacity, choicesFor, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
+import {$, api, button, capacity, choicesFor, countLabel, coursesFor, creditLabel, el, ids, meta, notice, planLocked,
         running, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
@@ -132,7 +132,7 @@ function drawResults(reset = true) {
   $('page').textContent = (page + 1) + ' / ' + pages;
   $('prev').disabled = !page;
   $('next').disabled = page >= pages - 1;
-  syncActions(state.busy || running() || !!$('selected').querySelector('.choice-picker'));
+  syncActions(planLocked());
 }
 
 function openIds() {
@@ -147,8 +147,7 @@ function openIds() {
 
 export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggestTerm, discard, review, edited}) {
   function sync() {
-    const picking = $('selected').querySelector('.choice-picker');
-    const locked = state.busy || running() || !!picking;
+    const locked = planLocked();
     const tables = state.account?.tables ?? [];
     const hasCourses = tables.some(t => ids(t).length);
     $('add-ids').disabled = locked || !tables.length;
@@ -161,13 +160,13 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     $('discard').hidden = !state.edits.size;
     $('discard').disabled = locked;
     $('selected').inert = state.busy || running();
-    account.disabled = state.busy || !!picking || !state.config.accounts.length;
-    profile.disabled = state.busy || !!picking || !tables.length;
+    account.disabled = state.busy || state.grouping || !state.config.accounts.length;
+    profile.disabled = state.busy || state.grouping || !tables.length;
     syncActions(locked);
   }
 
   function edit(table, values) {
-    if (state.busy || running()) return;
+    if (planLocked()) return;
     const key = tableKey(table);
     if (JSON.stringify(values) === JSON.stringify(table.course_ids)) state.edits.delete(key);
     else state.edits.set(key, {label: state.account.label, profileId: table.profileId, course_ids: values});
@@ -220,7 +219,9 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     });
     const header = el('div', 'plan-heading');
     const cancel = button('Cancel', 'Cancel grouping', () => {
+      state.grouping = false;
       drawSelected();
+      edited();
       planSection(table).querySelector('.plan-heading button').focus();
     });
     const group = button('Group', 'Group selected choices', () => {
@@ -228,6 +229,7 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
       const choices = plan.filter((_, i) => boxes[i].checked).flat();
       const next = plan.filter((_, i) => !boxes[i].checked);
       next.splice(first, 0, choices);
+      state.grouping = false;
       edit(table, next);
       planSection(table).querySelectorAll('li')[first].querySelector('.ungroup').focus();
     });
@@ -239,11 +241,13 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     section.replaceChildren(header, hint, list);
     for (const other of $('selected').children) other.inert = other !== section;
     section.onkeydown = event => { if (event.key === 'Escape') cancel.click(); };
-    sync();
+    state.grouping = true;
+    edited();
     boxes[0].focus();
   }
 
   function drawSelected() {
+    if (state.grouping) return;
     const courses = state.account ? coursesFor(state.account) : [];
     $('selected').replaceChildren();
     let low = 0, high = 0, unknown = 0;

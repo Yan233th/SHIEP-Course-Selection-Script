@@ -1,5 +1,5 @@
 import {$, activeChoice, api, capacity, choicesFor, countLabel, coursesFor, creditLabel, el,
-        meta, notice, running, state} from './common.js';
+        meta, notice, planLocked, running, state} from './common.js';
 
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
@@ -239,7 +239,7 @@ function chosen() {
 }
 
 function sync() {
-  const disabled = state.busy || running() || !chosen().length;
+  const disabled = planLocked() || !chosen().length;
   $('start').disabled = disabled || !state.connected || !$('missing').hidden;
   $('submit-run').disabled = $('start').disabled;
   $('check-all').disabled = disabled;

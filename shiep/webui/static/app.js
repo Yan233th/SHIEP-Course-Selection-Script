@@ -1,4 +1,4 @@
-import {$, api, choicesFor, hasInquiry, notice, running, state} from './common.js';
+import {$, api, choicesFor, hasInquiry, planLocked, notice, running, state} from './common.js';
 import {initCatalog} from './catalog.js';
 import {initSettings} from './settings.js';
 import {initBoard} from './board.js';
@@ -14,7 +14,7 @@ function sync() {
 }
 
 async function task(status, title, work) {
-  if (state.busy || running()) return;
+  if (planLocked()) return;
   state.busy = true;
   sync();
   notice(status, title);
@@ -142,7 +142,9 @@ function route() {
     else board.visit();
   } else board.closeDetail();
   currentOnly = false;
+  $('group-hint').hidden = !state.grouping || page === 'courses';
   window.scrollTo(0, 0);
+  if (state.grouping && page === 'courses') $('selected').querySelector('.choice-picker input').focus();
 }
 
 // Percentage radii resolve against each axis separately. Use one length for both.
@@ -172,7 +174,7 @@ for (const button of cancelButtons) {
   };
 }
 window.addEventListener('beforeunload', event => {
-  if (!state.edits.size) return;
+  if (!state.edits.size && !$('selected').querySelector('.choice-picker :checked')) return;
   event.preventDefault();
   event.returnValue = true;
 });
