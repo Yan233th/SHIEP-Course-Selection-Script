@@ -188,20 +188,32 @@
 
   <dialog id="account-dialog" aria-labelledby="editor-title">
     <form id="editor" autocomplete="off">
-      <h2 id="editor-title">Add account</h2>
-      <label>Account name<input name="label" required autofocus placeholder="A unique name"></label>
-      <label>Cookie header <span class="note">Optional</span>
-        <input id="cookie-header" type="password" autocomplete="off" placeholder="Paste to fill both fields"
-               aria-describedby="cookie-hint">
-      </label>
-      <div class="fields">
-        <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off"></label>
-        <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off"></label>
+      <div class="buttons">
+        <h2 id="editor-title">Add account</h2>
+        <span class="note push" id="cookie-host"></span>
       </div>
-      <p class="hint" id="cookie-hint"></p>
+      <label>Account name<input name="label" required></label>
+      <div id="cookies">
+        <div class="buttons">
+          <div role="tablist" id="cookie-tabs" aria-label="Cookie entry">
+            <button type="button" role="tab" id="paste-tab" aria-controls="paste-panel" aria-selected="true">Paste cookies</button>
+            <button type="button" role="tab" id="manual-tab" aria-controls="manual-panel" aria-selected="false" tabindex="-1">Manual</button>
+          </div>
+          <span class="note push" id="cookie-status" role="status"></span>
+        </div>
+        <div role="tabpanel" id="paste-panel" aria-labelledby="paste-tab">
+          <textarea id="cookie-header" rows="2" autofocus spellcheck="false" autocapitalize="off"
+                    aria-label="Paste cookies" aria-describedby="cookie-error"></textarea>
+          <p id="cookie-error" class="notice" role="alert"></p>
+        </div>
+        <div role="tabpanel" id="manual-panel" aria-labelledby="manual-tab" class="fields" hidden>
+          <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off"></label>
+          <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off"></label>
+        </div>
+      </div>
       <div id="editor-tables">
         <div class="section-head">
-          <h3>Course tables</h3><span class="note">Optional</span>
+          <h3>Course tables</h3>
           <div class="buttons push">
             <button type="button" class="link" id="fetch-tables">Fetch</button>
             <button type="button" class="link" id="add-table">Add table</button>

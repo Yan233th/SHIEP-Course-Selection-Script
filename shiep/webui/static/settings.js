@@ -4,26 +4,52 @@ const form = $('editor'), dialog = $('account-dialog');
 const inquiry = $('inquiry'), enrollment = $('enrollment'), network = $('network');
 const checks = new Map();
 const cookieNames = ['JSESSIONID', 'SERVERNAME'];
+const cookieTabs = $('cookie-tabs').children;
+const paste = $('cookie-header');
 let editing;
 
-function fillCookies(header) {
+function syncCookies() {
+  const count = cookieNames.filter(key => form.elements[key].value.trim()).length;
+  const manual = !$('manual-panel').hidden;
+  $('editor-tables').hidden = !editing && !manual && !count && !$('tables').childElementCount;
+  paste.rows = $('editor-tables').hidden ? 5 : 2;
+  paste.placeholder = count ? 'Paste again to replace'
+    : editing?.configured ? 'Paste to replace saved cookies' : 'Cookie header or rows from DevTools';
+  notice('cookie-status', count && !manual ? countLabel(count, 'cookie') : '');
+  notice('cookie-error');
+}
+
+function selectCookieTab(selected) {
+  for (const tab of cookieTabs) {
+    const active = tab === selected;
+    tab.ariaSelected = String(active);
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  syncCookies();
+}
+
+function fillCookies(text) {
   const values = new Map();
-  for (const pair of header.trim().replace(/^cookie:\s*/i, '').split(';')) {
-    const pos = pair.indexOf('=');
+  // Request headers use name=value pairs. DevTools tables start with name and value columns.
+  for (const row of text.split(/[;\r\n]/)) {
+    const pair = row.trimStart().replace(/^cookie:\s*/i, '');
+    const pos = pair.search(/[=\t]/);
     if (pos < 0) continue;
     const key = pair.slice(0, pos).trim();
     if (!cookieNames.includes(key)) continue;
-    const value = pair.slice(pos + 1).trim();
+    const value = (pair[pos] === '\t' ? pair.split('\t', 2)[1] : pair.slice(pos + 1)).trim();
     if (values.has(key) || !/^[\x21-\x7e]+$/.test(value) || /[",]/.test(value)) {
-      return notice('edit-status', 'Check the Cookie header for invalid or duplicate values.', 'error');
+      return notice('cookie-error', 'Check for invalid or duplicate cookie values.', 'error');
     }
     values.set(key, value);
   }
   if (values.size !== cookieNames.length) {
-    return notice('edit-status', 'Paste a Cookie header with both JSESSIONID and SERVERNAME.', 'error');
+    return notice('cookie-error', 'Include both JSESSIONID and SERVERNAME.', 'error');
   }
   for (const [key, value] of values) form.elements[key].value = value;
-  notice('edit-status', 'Both cookie fields filled.');
+  syncCookies();
+  if (!form.elements.label.value.trim()) form.elements.label.focus();
 }
 
 function fillInquiry(reset) {
@@ -68,9 +94,10 @@ function openEditor(account) {
   $('tables').replaceChildren();
   for (const table of account?.tables ?? []) appendTable(table);
   for (const key of cookieNames) {
-    form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : 'Cookie value';
+    form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : '';
   }
-  $('cookie-hint').textContent = 'Use cookies for ' + new URL(state.config.origin).host + '. Saved values stay hidden.';
+  $('cookie-host').textContent = new URL(state.config.origin).host;
+  selectCookieTab($('paste-tab'));
   dialog.showModal();
 }
 
@@ -145,7 +172,7 @@ export function initSettings({task, save, savePlan}) {
     for (const node of document.querySelectorAll('#settings-page button, #editor button:not([data-close])')) {
       node.disabled = locked;
     }
-    for (const node of form.querySelectorAll('input')) node.disabled = locked;
+    for (const node of form.querySelectorAll('input, textarea')) node.disabled = locked;
     $('validate-all').disabled = locked || !state.config.accounts.length;
     $('settings-note').hidden = state.grouping;
     $('save-pending').hidden = !state.edits.size || running();
@@ -181,12 +208,25 @@ export function initSettings({task, save, savePlan}) {
   $('validate-all').onclick = () => validate({});
   $('save-pending').onclick = savePending;
   $('add-account').onclick = () => editAccount();
-  // The full header stays in this tab and is never part of the submitted form.
-  $('cookie-header').oninput = event => {
-    const input = event.target;
-    const header = input.value;
-    input.value = '';
-    fillCookies(header);
+  for (const tab of cookieTabs) tab.onclick = () => selectCookieTab(tab);
+  $('cookie-tabs').onkeydown = event => {
+    let tab;
+    if (event.key === 'Home') tab = cookieTabs[0];
+    else if (event.key === 'End') tab = cookieTabs[1];
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      tab = event.target === cookieTabs[0] ? cookieTabs[1] : cookieTabs[0];
+    } else return;
+    event.preventDefault();
+    selectCookieTab(tab);
+    tab.focus();
+  };
+  $('cookies').oninput = () => notice('edit-status');
+  // Only the two masked fields are submitted, even while their panel is hidden.
+  paste.oninput = () => {
+    const text = paste.value;
+    if (!text) return;
+    paste.value = '';
+    fillCookies(text);
   };
   $('fetch-tables').onclick = () => task('edit-status', 'Fetching tables…', async () => {
     const tables = await api('tables', {
