@@ -1,42 +1,25 @@
 """Read the CLI's TOML, exposing editable fields and write-only credentials to the web UI."""
 
-import re
 from hashlib import sha256
 from urllib.parse import urlsplit
 
-from config import DEFAULT_ORIGIN, DEFAULT_PROJECT_ID, inquiry_settings
+from config import (
+    DEFAULT_ORIGIN,
+    DEFAULT_PROJECT_ID,
+    ConfigError,
+    cookie_value,
+    field,
+    identifier,
+    identifiers,
+    inquiry_settings,
+    require,
+    validate_config,
+)
 from config_loader import parse_config, write_config
-
-
-class ConfigError(Exception):
-    pass
 
 
 class StaleConfig(ConfigError):
     pass
-
-
-def require(condition, message="Invalid configuration"):
-    if not condition:
-        raise ConfigError(message)
-
-
-def field(value, *, optional=False):
-    require(isinstance(value, str) and (optional or value.strip()), "Fill in all required fields")
-    require(not value or value.isprintable(), "Remove line breaks and control characters")
-    return value.strip()
-
-
-def identifier(value):
-    require(type(value) in (str, int) and re.fullmatch(r"[a-zA-Z0-9_.-]+", str(value)), "Invalid ID")
-    return str(value)
-
-
-def identifiers(values):
-    require(isinstance(values, list), "Expected a list of IDs")
-    result = [identifier(v) for v in values]
-    require(len(set(result)) == len(result), "Duplicate ID in list")
-    return result
 
 
 def get_user(config, label):
@@ -47,47 +30,25 @@ def get_user(config, label):
 
 
 def account_view(user):
-    require(isinstance(user, dict))
     cookies = user.get("cookies", {})
-    require(
-        isinstance(cookies, dict) and all(isinstance(v, str) for v in cookies.values()),
-        "Cookie values must be strings",
-    )
-    label = user.get("label", "")
-    require(field(label) == label, "Remove leading or trailing spaces from the account name")
-    data = {
-        "label": label,
+    return {
+        "label": user["label"],
         "configured": all(cookies.get(key) for key in ("JSESSIONID", "SERVERNAME")),
+        "tables": [
+            {
+                "profileId": str(table["profileId"]),
+                "name": table.get("name", "").strip(),
+                "course_ids": [str(cid) for cid in table.get("course_ids", [])],
+            }
+            for table in user.get("tables", [])
+        ],
     }
-    tables = user.get("tables", [])
-    require(isinstance(tables, list))
-    identifiers([table["profileId"] for table in tables])
-    data["tables"] = [
-        {
-            "profileId": str(table["profileId"]),
-            "name": field(table.get("name", ""), optional=True),
-            "course_ids": identifiers(table.get("course_ids", [])),
-        }
-        for table in tables
-    ]
-    return data
 
 
 def public_config(config):
-    require(isinstance(config.get("USER_CONFIGS", []), list), "USER_CONFIGS must be an array")
-    require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")
-    for key in ("proxies", "INQUIRY"):
-        require(isinstance(config.get(key, {}), dict), f"{key} must be a table")
-    accounts = [account_view(u) for u in config.get("USER_CONFIGS", [])]
-    require(len({a["label"] for a in accounts}) == len(accounts), "Account names must be unique")
-    inquiry = inquiry_settings(config)
-    field(inquiry["account"], optional=True)
-    for key in ("projectId", "semesterId"):
-        if inquiry[key]:
-            identifier(inquiry[key])
     return {
-        "accounts": accounts,
-        "inquiry": inquiry,
+        "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
+        "inquiry": inquiry_settings(config),
         "useProxy": config.get("USE_PROXY", False),
         "hasProxy": bool(config.get("proxies", {}).get("all")),
     }
@@ -126,9 +87,8 @@ def update_account(config, data):
         config["INQUIRY"]["account"] = user["label"]
     cookies = user.setdefault("cookies", {})
     for key in ("JSESSIONID", "SERVERNAME"):
-        value = field(data.get(key, ""), optional=True)
+        value = cookie_value(key, data.get(key, ""))
         if value:
-            require(value.isascii() and not re.search(r'[\s;,"]', value), f"Enter only the value of {key}")
             cookies[key] = value
 
 
@@ -229,7 +189,7 @@ class Settings:
     def save(self, data):
         config, _ = self.read(field(data.get("revision")))
         apply_edit(config, data)
-        public_config(config)
+        validate_config(config)
         try:
             write_config(self.path, config)
         except (OSError, ValueError, TypeError) as exc:

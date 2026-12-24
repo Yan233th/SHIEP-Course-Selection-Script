@@ -7,11 +7,12 @@ from pathlib import Path
 
 from aiohttp import web
 
+from config import ConfigError, field, require
 from config_loader import write_config
 from course_data import profile_ids
 from eams import EamsError, catalog, fetch_enrollments, validate_account
 from webui.runs import Runs
-from webui.settings import ConfigError, Settings, StaleConfig, field, get_user, require
+from webui.settings import Settings, StaleConfig, get_user
 
 STATIC = Path(__file__).with_name("static")
 

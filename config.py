@@ -4,6 +4,39 @@ DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
 DEFAULT_PROJECT_ID = "1"
 
 
+class ConfigError(Exception):
+    pass
+
+
+def require(condition, message="Invalid configuration"):
+    if not condition:
+        raise ConfigError(message)
+
+
+def field(value, *, optional=False):
+    require(isinstance(value, str) and (optional or value.strip()), "Fill in all required fields")
+    require(not value or value.isprintable(), "Remove line breaks and control characters")
+    return value.strip()
+
+
+def identifier(value):
+    require(type(value) in (str, int) and re.fullmatch(r"[a-zA-Z0-9_.-]+", str(value)), "Invalid ID")
+    return str(value)
+
+
+def identifiers(values):
+    require(isinstance(values, list), "Expected a list of IDs")
+    result = [identifier(v) for v in values]
+    require(len(set(result)) == len(result), "Duplicate ID in list")
+    return result
+
+
+def cookie_value(key, value):
+    value = field(value, optional=True)
+    require(value.isascii() and not re.search(r'[\s;,"]', value), f"Enter only the value of {key}")
+    return value
+
+
 def inquiry_settings(config):
     inquiry = config.get("INQUIRY", {})
     return {
@@ -11,6 +44,36 @@ def inquiry_settings(config):
         "projectId": str(inquiry.get("projectId", "")) or DEFAULT_PROJECT_ID,
         "semesterId": str(inquiry.get("semesterId", "")),
     }
+
+
+def validate_config(config):
+    """Check the shared TOML without rewriting IDs, credentials or unrelated fields."""
+    users = config.get("USER_CONFIGS", [])
+    require(isinstance(users, list), "USER_CONFIGS must be an array")
+    require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")
+    for key in ("proxies", "INQUIRY"):
+        require(isinstance(config.get(key, {}), dict), f"{key} must be a table")
+    for user in users:
+        require(isinstance(user, dict))
+        label = user.get("label", "")
+        require(field(label) == label, "Remove leading or trailing spaces from the account name")
+        cookies = user.get("cookies", {})
+        require(
+            isinstance(cookies, dict) and all(isinstance(v, str) for v in cookies.values()),
+            "Cookie values must be strings",
+        )
+        tables = user.get("tables", [])
+        require(isinstance(tables, list) and all(isinstance(t, dict) for t in tables))
+        identifiers([t.get("profileId") for t in tables])
+        for table in tables:
+            field(table.get("name", ""), optional=True)
+            identifiers(table.get("course_ids", []))
+    require(len({u["label"] for u in users}) == len(users), "Account names must be unique")
+    inquiry = inquiry_settings(config)
+    field(inquiry["account"], optional=True)
+    for key in ("projectId", "semesterId"):
+        if inquiry[key]:
+            identifier(inquiry[key])
 
 
 def eams_origin(settings):

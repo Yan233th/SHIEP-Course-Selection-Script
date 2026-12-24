@@ -5,8 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from config_loader import write_config
-from webui.settings import ConfigError, Settings, StaleConfig
+from config import ConfigError
+from config_loader import parse_config, write_config
+from webui.settings import Settings, StaleConfig
 
 
 class SettingsTests(unittest.TestCase):
@@ -134,6 +135,22 @@ class SettingsTests(unittest.TestCase):
                     ],
                 )
             self.assertEqual(self.path.read_bytes(), before)
+
+    def test_invalid_stored_ids_are_rejected_by_both_interfaces(self):
+        for table in (
+            {"profileId": "bad:id"},
+            {"profileId": "10", "course_ids": ["123，456"]},
+            {"profileId": 10, "course_ids": ["123", "456:"]},
+            {"profileId": "10", "course_ids": [True]},
+        ):
+            with self.subTest(table=table):
+                write_config(self.path, {"USER_CONFIGS": [{"label": "A", "tables": [table]}]})
+                before = self.path.read_bytes()
+                with self.assertRaisesRegex(ConfigError, "Invalid ID"):
+                    parse_config(before)
+                with self.assertRaisesRegex(ConfigError, "Invalid ID"):
+                    self.settings.read()
+                self.assertEqual(self.path.read_bytes(), before)
 
     def test_inquiry_tracks_renames_and_clears_only_the_reference_on_delete(self):
         self.assertEqual(self.create()["inquiry"], {"account": "", "projectId": "1", "semesterId": ""})

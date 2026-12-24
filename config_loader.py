@@ -5,12 +5,19 @@ from tempfile import NamedTemporaryFile
 
 import tomli_w
 
+from config import validate_config
+
 
 def parse_config(raw: bytes) -> dict:
     """Upgrade legacy inquiry settings in memory. Only an explicit save writes the file."""
     config = tomllib.loads(raw.decode())
-    if "INQUIRY_USER_DATA" not in config and "ENROLLMENT_DATA_API_PARAMS" not in config:
-        return config
+    if "INQUIRY_USER_DATA" in config or "ENROLLMENT_DATA_API_PARAMS" in config:
+        _migrate_inquiry(config)
+    validate_config(config)
+    return config
+
+
+def _migrate_inquiry(config):
     if "INQUIRY" in config:
         raise ValueError("Cannot combine INQUIRY with legacy inquiry settings")
     inquiry = config["INQUIRY"] = config.pop("ENROLLMENT_DATA_API_PARAMS", {})
@@ -21,7 +28,7 @@ def parse_config(raw: bytes) -> dict:
     if not legacy:
         if users:
             inquiry["account"] = users[0]["label"]
-        return config
+        return
 
     # A query-only entry must never introduce a new submission on upgrade.
     if any(table.get("course_ids") for table in legacy.get("tables", [])):
@@ -51,7 +58,6 @@ def parse_config(raw: bytes) -> dict:
         if str(pid) and str(pid) not in existing:
             tables.append({"profileId": str(pid), "course_ids": []})
             existing.add(str(pid))
-    return config
 
 
 def load_config() -> dict:
@@ -99,6 +105,7 @@ def write_config(path: Path, config_data: dict):
 
 def _save_config(path: Path, config_data: dict) -> bool:
     try:
+        validate_config(config_data)
         write_config(path, config_data)
     except Exception as e:
         print(f"Error writing config.toml: {e}")
