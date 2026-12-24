@@ -359,7 +359,7 @@ function updateLegend() {
     node.hidden = !live && !visible.has(node.dataset.tone);
     if (node.dataset.tone === 'waiting') node.textContent = live ? 'Queued' : 'Stopped';
     if (node.dataset.tone === 'retry') node.textContent = live ? 'Retrying' : rehearsal ? 'Retried' : 'Retryable';
-    if (node.dataset.tone === 'sending') node.textContent = rehearsal ? 'Rehearsing' : 'Submitting';
+    if (node.dataset.tone === 'sending') node.textContent = rehearsal ? 'Testing' : 'Submitting';
     if (node.dataset.tone === 'success') node.textContent = rehearsal ? 'Verified' : 'Enrolled';
     if (node.dataset.tone === 'failed') node.textContent = rehearsal ? 'Check failed' : 'Failed';
     if (node.dataset.tone === 'unknown' && rehearsal) node.hidden = true;
@@ -373,16 +373,16 @@ function showLive() {
   preview = false;
   $('prepare').hidden = true;
   $('live').hidden = false;
-  $('run-state').textContent = meta(run.rehearsal ? 'Rehearsal' : '', states[run.state]);
-  $('stop').textContent = run.rehearsal ? 'Stop rehearsal' : 'Stop run';
+  $('run-state').textContent = meta(run.rehearsal ? 'Test run' : '', states[run.state]);
+  $('stop').textContent = run.rehearsal ? 'Stop test run' : 'Stop run';
   $('new-run').textContent = run.rehearsal ? 'Review plan' : 'New run';
-  $('last-run').textContent = run.rehearsal ? 'Last rehearsal' : 'Last run';
+  $('last-run').textContent = run.rehearsal ? 'Last test run' : 'Last run';
   $('attempts-label').textContent = run.rehearsal ? 'Simulated attempts' : 'Show attempts';
   updateLegend();
   const mode = run.rehearsal ? 'No courses submitted' : run.endless ? 'Keep trying' : 'Standard run';
   $('run-time').textContent = meta(run.origin !== state.config?.origin ? run.origin : '', mode,
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ''));
-  const failure = run.rehearsal ? 'Rehearsal interrupted. No courses submitted.' : 'Run failed. Check the university portal.';
+  const failure = run.rehearsal ? 'Test run interrupted. No courses submitted.' : 'Run failed. Check the university portal.';
   notice('run-message', run.state === 'error' ? failure : '', 'error');
   summary();
   sync();
@@ -434,7 +434,7 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   });
   $('rehearse').onclick = () => {
     if (state.run && !state.run.rehearsal &&
-        !confirm('Replace the last run on this board with a rehearsal? No courses will be submitted.')) return;
+        !confirm('Replace the last run on this board with a test run? No courses will be submitted.')) return;
     const data = runOptions();
     const edits = [...state.edits.values()].filter(edit => selected.has(edit.label));
     if (edits.length) data.edits = edits;

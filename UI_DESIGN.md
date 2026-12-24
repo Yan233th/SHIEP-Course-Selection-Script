@@ -55,7 +55,7 @@ Reserve modal dialogs for editing and confirmation. A click outside cancels an u
 
 In the submission dialog, name the destination, list the selected accounts and counts, and focus **Cancel** first. A click outside cancels the confirmation. Once a save or submission starts, disable cancellation until the server replies.
 
-Place **Rehearse** beside **Start run** as a separate secondary action. Keep the rehearsal label and **No courses submitted** visible through completion and reload. Green means all IDs in the entry were found. Reserve red for real check failures. Label simulated attempts in the details and keep the latest seat counts intact.
+Place **Test run** beside **Start run** as a separate secondary action. Keep the **Test run** label and **No courses submitted** visible through completion and reload. Green means all IDs in the entry were found. Reserve red for real check failures. Label simulated attempts in the details and keep the latest seat counts intact.
 
 ## Corners
 

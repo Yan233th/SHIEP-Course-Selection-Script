@@ -11,7 +11,7 @@ class Rehearsal(Selection):
     async def run_plan(self, user, plan):
         async with Registrar(self.config, user) as client:
             await self.prepare(client, plan)
-        await self.process(plan, self.simulate, action="Rehearsing")
+        await self.process(plan, self.simulate, action="Testing")
 
     async def open_page(self, client, items, profile=None):
         """Check each page once, even before enrollment opens."""
