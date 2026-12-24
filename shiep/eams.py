@@ -176,7 +176,7 @@ class Registrar:
             raise EamsError("tls", "TLS connection failed. Check the certificate and network") from exc
         except ProxyError as exc:
             raise EamsError("proxy", "Proxy connection failed. Check the proxy settings") from exc
-        except (ProxyConnectionError, ProxyTimeoutError) as exc:
+        except (ProxyConnectionError, ProxyTimeoutError, asyncio.IncompleteReadError) as exc:
             code = "network" if submitting else "proxy"
             raise EamsError(code, "Proxy connection failed. Check the proxy settings", transient=True) from exc
         except aiohttp.ClientConnectorError as exc:

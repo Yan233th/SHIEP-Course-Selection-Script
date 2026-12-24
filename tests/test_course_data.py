@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock
 
@@ -94,15 +95,26 @@ class CourseDataTests(unittest.TestCase):
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
-    async def test_submission_timeouts_are_retryable_and_use_the_short_deadline(self):
+    async def test_incomplete_proxy_handshake_is_retryable_at_entry(self):
         registrar = Registrar({}, {})
-        for error in (TimeoutError, ProxyTimeoutError, ConnectionResetError):
+        registrar.session = Mock()
+        registrar.session.request.side_effect = asyncio.IncompleteReadError(b"", 4)
+        with self.assertRaises(EamsError) as caught:
+            await registrar.enter()
+        self.assertEqual(caught.exception.code, "proxy")
+        self.assertTrue(caught.exception.transient)
+
+    async def test_submission_network_errors_are_retryable_and_use_the_short_deadline(self):
+        registrar = Registrar({}, {})
+        for error in (TimeoutError, ProxyTimeoutError, ConnectionResetError, asyncio.IncompleteReadError(b"", 4)):
             registrar.session = Mock()
             registrar.session.request.side_effect = error
-            with self.subTest(error=error), self.assertRaises(EamsError) as caught:
-                await registrar.select("8", "10")
-            self.assertEqual(caught.exception.code, "network")
-            self.assertEqual(registrar.session.request.call_args.kwargs["timeout"].total, 1.5)
+            with self.subTest(error=error):
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "10")
+                self.assertEqual(caught.exception.code, "network")
+                self.assertTrue(caught.exception.transient)
+                self.assertEqual(registrar.session.request.call_args.kwargs["timeout"].total, 1.5)
 
     async def test_blank_pages_are_not_valid_sessions(self):
         registrar = Registrar({}, {})
