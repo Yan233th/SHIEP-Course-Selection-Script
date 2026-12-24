@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 from random import random, uniform
+from time import time
 
 from aiohttp import web
 
@@ -29,9 +31,11 @@ def sample_config(origin):
     }
 
 
-def make_target(*, randomize=True):
+def make_target(*, randomize=True, opens_in=0):
     profiles = json.loads(Path(__file__).with_name("courses.json").read_text(encoding="utf-8"))
     catalog = {str(c["id"]): c for courses in profiles.values() for c in courses}
+    opens_at = time() + opens_in
+    opening = datetime.fromtimestamp(opens_at).strftime("%Y-%m-%d %H:%M:%S")
     selected = set()
     transient_failures = set()
     drop = None
@@ -57,8 +61,9 @@ def make_target(*, randomize=True):
         if request.path.endswith("!innerIndex.action") and request.query.get("projectId") != TERM["projectId"]:
             raise web.HTTPBadRequest()
         rows = "".join(
-            f'<div><h2>{name}</h2><div><a href="{BASE}!defaultPage.action?electionProfile.id={pid}">'
-            '进入选课</a></div></div>' for pid, name in TABLES.items()
+            f'<div><h2>{name}</h2><p>选课开放时间: {opening}</p>'
+            f'<a href="{BASE}!defaultPage.action?electionProfile.id={pid}">进入选课</a></div>'
+            for pid, name in TABLES.items()
         )
         return web.Response(text=f'<div class="ajax_container">{rows}</div>', content_type="text/html")
 
@@ -106,6 +111,8 @@ def make_target(*, randomize=True):
             or not any(str(c["id"]) == course_id for c in courses)
         ):
             raise web.HTTPBadRequest()
+        if time() < opens_at:
+            return web.Response(text="操作失败:当前选课不开放", content_type="text/html")
         course = catalog[course_id]
         selection = (request.cookies["JSESSIONID"], course_id)
         status = 200

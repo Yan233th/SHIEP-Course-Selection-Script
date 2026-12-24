@@ -72,6 +72,8 @@ Each account gets HTTP 503 on its first attempt at `g3`. For other courses with 
 
 For a standalone registrar, run `uv run --frozen python -m simulator`. It listens at `http://127.0.0.1:8766`. Both commands accept `--port`. Use a separate TOML file with this origin and the [sample accounts and term](simulator/server.py).
 
+Add `--opens-in 90` to either command to delay enrollment for 90 seconds from startup. You can fetch tables, load courses and check counts immediately. Start a run before opening to watch the first choice wait in place. The same run continues when the simulator opens. Without this option, enrollment opens immediately.
+
 ## Tests
 
 The suite runs the CLI and web server against temporary local fixtures.

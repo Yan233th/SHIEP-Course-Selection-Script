@@ -1,9 +1,13 @@
+import asyncio
 import unittest
+from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
 from shiep.course_data import parse_course_json, parse_profiles, parse_term
-from simulator.server import BASE, COOKIES, TERM, make_target
+from shiep.eams import catalog, fetch_enrollments
+from shiep.selection import Selection
+from simulator.server import BASE, COOKIES, TERM, make_target, sample_config
 
 
 class SimulatorTests(unittest.IsolatedAsyncioTestCase):
@@ -32,3 +36,31 @@ class SimulatorTests(unittest.IsolatedAsyncioTestCase):
         seats = parse_course_json(await counts.text(), dict)
         numeric = next(row for row in rows if isinstance(row["id"], int))
         self.assertEqual(seats[str(numeric["id"])]["lc"], numeric["limitCount"])
+
+    async def test_only_submissions_wait_for_opening(self):
+        clock = self.enterContext(patch("simulator.server.time", return_value=1000))
+        target = await self.enterAsyncContext(TestServer(make_target(randomize=False, opens_in=10)))
+        config = sample_config(str(target.make_url("/")).rstrip("/"))
+        config["MAX_ATTEMPTS"] = 1
+        user = config["USER_CONFIGS"][0]
+        first, second = user["tables"]
+        first["course_ids"] = ["g1"]
+        second["course_ids"] = ["910001"]
+        before = await catalog(config, user)
+        self.assertEqual(before["term"], TERM)
+        self.assertEqual(before["counts"]["910001"]["enrolled"], 0)
+        receipts = []
+
+        def changed(item):
+            if item.status != "sending" and item.receipts:
+                receipts.append((item.course_id, item.receipts[-1]))
+            if item.status == "waiting":
+                clock.return_value = 1010
+
+        with patch("shiep.selection.ACCOUNT_GAP", 0):
+            async with asyncio.timeout(3):
+                await Selection(config, [user]).run(changed)
+        self.assertEqual(receipts, [("g1", "closed"), ("g1", "selected"), ("910001", "selected")])
+        after = await fetch_enrollments(config)
+        self.assertEqual(after["g1"]["enrolled"], before["counts"]["g1"]["enrolled"] + 1)
+        self.assertEqual(after["910001"]["enrolled"], 1)
