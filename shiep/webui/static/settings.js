@@ -2,7 +2,28 @@ import {$, api, button, countLabel, el, meta, notice, running, state} from './co
 
 const form = $('editor'), dialog = $('account-dialog'), inquiry = $('inquiry'), network = $('network');
 const checks = new Map();
+const cookieNames = ['JSESSIONID', 'SERVERNAME'];
 let editing;
+
+function fillCookies(header) {
+  const values = new Map();
+  for (const pair of header.trim().replace(/^cookie:\s*/i, '').split(';')) {
+    const pos = pair.indexOf('=');
+    if (pos < 0) continue;
+    const key = pair.slice(0, pos).trim();
+    if (!cookieNames.includes(key)) continue;
+    const value = pair.slice(pos + 1).trim();
+    if (values.has(key) || !/^[\x21-\x7e]+$/.test(value) || /[",]/.test(value)) {
+      return notice('edit-status', 'Check the Cookie header for invalid or duplicate values.', 'error');
+    }
+    values.set(key, value);
+  }
+  if (values.size !== cookieNames.length) {
+    return notice('edit-status', 'Paste a Cookie header with both JSESSIONID and SERVERNAME.', 'error');
+  }
+  for (const [key, value] of values) form.elements[key].value = value;
+  notice('edit-status', 'Both cookie fields filled.');
+}
 
 function fillInquiry(reset) {
   const {accounts, inquiry: saved} = state.config;
@@ -60,7 +81,7 @@ function openEditor(account) {
   $('delete-account').hidden = !editing;
   $('tables').replaceChildren();
   for (const table of account?.tables ?? []) appendTable(table);
-  for (const key of ['JSESSIONID', 'SERVERNAME']) {
+  for (const key of cookieNames) {
     form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : 'Cookie value';
   }
   $('cookie-hint').textContent = 'Use cookies for ' + new URL(state.config.origin).host + '. Saved values stay hidden.';
@@ -171,6 +192,13 @@ export function initSettings({task, save, savePlan}) {
   $('validate-all').onclick = () => validate({});
   $('save-pending').onclick = savePending;
   $('add-account').onclick = () => editAccount();
+  // The full header stays in this tab and is never part of the submitted form.
+  $('cookie-header').oninput = event => {
+    const input = event.target;
+    const header = input.value;
+    input.value = '';
+    fillCookies(header);
+  };
   $('fetch-tables').onclick = () => task('edit-status', 'Fetching tables…', async () => {
     const tables = await api('tables', {
       previous: editing?.label,

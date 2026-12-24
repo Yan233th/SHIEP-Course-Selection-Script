@@ -22,6 +22,8 @@ Place search and **Seats available** in the toolbar above both columns. Align **
 
 Use the same column widths in Settings. List each account once on the left. Stack **Inquiry** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table.
 
+In the account editor, clear the **Cookie header** field as soon as the student pastes. Fill both masked fields together. An incomplete or ambiguous paste leaves both values untouched.
+
 Keep **Fetch** next to **Add table** in the account editor. Append missing rows in place and report the number added. The existing Save and Cancel controls apply to fetched and manually entered rows alike.
 
 At 840px and narrower, stack the columns and provide **View plan** to jump to the course plan. On the board, move table headings above their courses. Wrap the list and keep each course on one line.

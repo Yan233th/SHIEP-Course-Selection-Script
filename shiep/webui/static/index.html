@@ -182,6 +182,10 @@
     <form id="editor" autocomplete="off">
       <h2 id="editor-title">Add account</h2>
       <label>Account name<input name="label" required autofocus placeholder="A unique name"></label>
+      <label>Cookie header <span class="note">Optional</span>
+        <input id="cookie-header" type="password" autocomplete="off" placeholder="Paste to fill both fields"
+               aria-describedby="cookie-hint">
+      </label>
       <div class="fields">
         <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off"></label>
         <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off"></label>
