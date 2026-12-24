@@ -10,7 +10,6 @@ from shiep.eams import ACCOUNT_GAP, EamsError, Registrar
 
 SUCCESS = {"selected", "already"}
 PENDING = {"queued", "sending", "waiting", "retry"}
-TRANSIENT = {"limited", "unavailable", "network"}
 ACCOUNT_ERRORS = {"expired", "missing", "tls", "proxy"}
 
 
@@ -49,11 +48,11 @@ class Course:
         self.full_attempts = self.errors = 0
         return True
 
-    def retry(self, code, limit):
-        if code == "full":
+    def retry(self, exc, limit):
+        if exc.code == "full":
             self.full_attempts += 1
             return self.full_attempts < limit
-        if code in TRANSIENT or code == "error":
+        if exc.transient or exc.code == "error":
             self.errors += 1
             return self.errors < limit
         return False
@@ -147,7 +146,7 @@ class Selection:
             except EamsError as exc:
                 if exc.code == "closed":
                     status = "waiting"
-                elif exc.code in TRANSIENT:
+                elif exc.transient:
                     errors += 1
                     if errors >= self.max_attempts:
                         raise
@@ -199,7 +198,7 @@ class Selection:
                 delay, backoff = request_delay(exc, backoff)
                 if code == "closed":
                     self.update(item, "waiting", str(exc), code)
-                elif item.retry(code, self.max_attempts):
+                elif item.retry(exc, self.max_attempts):
                     item.defer(queue)
                     self.update(item, "retry", f"{exc}. Retrying", code)
                 elif not self.stop.is_set() and item.advance(code):

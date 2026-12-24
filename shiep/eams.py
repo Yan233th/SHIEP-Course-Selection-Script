@@ -38,10 +38,11 @@ def request_headers(origin):
 class EamsError(Exception):
     """A safe explanation for callers. Never include cookies, URLs or response HTML."""
 
-    def __init__(self, code: str, message: str, retry_after: float = 0):
+    def __init__(self, code: str, message: str, retry_after: float = 0, *, transient: bool = False):
         super().__init__(message)
         self.code = code
         self.retry_after = retry_after
+        self.transient = transient or code in {"limited", "unavailable", "network"}
 
 
 def retry_after(value: str) -> float:
@@ -70,11 +71,12 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError("expired", "Session expired or access denied. Check your cookies")
     if status == 429 or "过快" in text or "请求过于频繁" in text:
         raise EamsError("limited", "Rate limit reached. Pausing this account", delay)
-    if status == 408 or status >= 500:
+    transient = status == 408 or status >= 500
+    if status == 503 or (submitting and transient):
         raise EamsError("unavailable", f"Registrar unavailable (HTTP {status})", delay)
     if status != 200:
         code = "unknown" if submitting and status < 300 else "error"
-        raise EamsError(code, f"Registrar returned HTTP {status}", delay)
+        raise EamsError(code, f"Registrar returned HTTP {status}", delay, transient=transient)
     if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
         raise EamsError("closed", "Enrollment is closed", delay)
 
@@ -175,7 +177,8 @@ class Registrar:
         except ProxyError as exc:
             raise EamsError("proxy", "Proxy connection failed. Check the proxy settings") from exc
         except (ProxyConnectionError, ProxyTimeoutError) as exc:
-            raise EamsError("network", "Cannot reach the proxy. Check the network or proxy settings") from exc
+            code = "network" if submitting else "proxy"
+            raise EamsError(code, "Proxy connection failed. Check the proxy settings", transient=True) from exc
         except aiohttp.ClientConnectorError as exc:
             raise EamsError("network", "Cannot reach the registrar. Check your network or VPN") from exc
         except (TimeoutError, aiohttp.ClientError, OSError) as exc:

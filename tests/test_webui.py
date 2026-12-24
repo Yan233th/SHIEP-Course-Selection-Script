@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from aiohttp.test_utils import TestClient, TestServer
 
 from shiep.config import write_config
-from shiep.eams import EamsError, Registrar
+from shiep.eams import EamsError, Registrar, check_response
 from shiep.selection import Selection
 from shiep.webui.app import make_app
 from shiep.webui.runs import LOG_LIMIT
@@ -204,6 +204,31 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.config["inquiry"]["semesterId"], "wrong")
         self.assertTrue(result["warnings"])
         self.assertEqual(result["counts"], {})
+
+    async def test_table_http_error_preserves_catalog_and_retries_during_enrollment(self):
+        activate = Registrar.activate
+        calls = []
+
+        async def fail_once(client, profile):
+            calls.append(profile)
+            if profile == "major" and calls.count(profile) == 1:
+                check_response(500, "", 0, submitting=False)
+            return await activate(client, profile)
+
+        with patch.object(Registrar, "activate", fail_once):
+            result = await self.post("catalog", label="林同学")
+            self.assertEqual(calls, ["general", "major"])
+            self.assertEqual(list(result["tables"]), ["general"])
+            self.assertIn("HTTP 500", result["warnings"][0])
+            calls.clear()
+            await self.post("config", action="plan", edits=[
+                {"label": "林同学", "profileId": "major", "course_ids": ["m1"]}
+            ])
+            await self.post("runs", status=201, labels=["林同学"])
+            async with self.client.get("/api/events") as events:
+                course, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual(calls, ["major", "major"])
+        self.assertEqual(course["receipts"], ["selected"])
 
     async def test_mixed_terms_leave_the_choice_to_the_user(self):
         pages = [f'<script id="qr_script" src="/count?projectId=1&semesterId={n}"></script>' for n in (1, 2)]
