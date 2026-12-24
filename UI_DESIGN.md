@@ -55,7 +55,9 @@ Reserve modal dialogs for editing and confirmation. A click outside cancels an u
 
 In the submission dialog, name the destination, list the selected accounts and counts, and focus **Cancel** first. A click outside cancels the confirmation. Once a save or submission starts, disable cancellation until the server replies.
 
-Place **Test run** beside **Start run** as a separate secondary action. Keep the **Test run** label and **No courses submitted** visible through completion and reload. Green means all IDs in the entry were found. Reserve red for real check failures. Label simulated attempts in the details and keep the latest seat counts intact.
+Place **Test run** beside **Start run** as a separate secondary button. Both labels end in *run* because the actions share the same plan and board. Leading with *Test* signals practice in plain English, even to students unfamiliar with the term *dry run*.
+
+Students may reopen the board hours later. Keep **Test run** and **No courses submitted** visible through completion and reload so a green strip cannot be mistaken for enrollment. In a test, green means every ID in the entry was found. Use amber dots for simulated conflicts and full courses so red still flags a real check failure. Label simulated attempts in the details and keep the latest seat counts intact.
 
 ## Corners
 
@@ -77,7 +79,7 @@ Open details next to the strip. Prefer the space above it so the next row stays 
 
 In the popover, keep the full title and teacher together. Give the remaining seats or current result a line of its own. List earlier attempts below it, newest first. Group consecutive identical results by attempt number. Keep the account, table and course ID below a thin rule.
 
-**The 3px border shows the current state.** Mix 7% of the border color into white for the strip background. Keep previews, queued courses and stopped courses white. Pair the colors with a legend, an accessible button name and a result in the course details.
+**The 3px border shows the current state.** Mix 7% of the border color into white for the strip background. Keep previews, queued courses and stopped courses white. Pair the colors with a legend, an accessible button name and a result in the course details. The table below describes a live run.
 
 | Border | `data-tone` | Meaning |
 | --- | --- | --- |
@@ -88,7 +90,7 @@ In the popover, keep the full title and teacher together. Give the remaining sea
 | Red | `failed` | Unsuccessful or unable to submit |
 | Purple | `unknown` | Outcome uncertain. Check the university system before trying again |
 
-**The 6px dots below the strip record completed submissions.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. A full course gets a red dot and an amber strip while it waits. A closed reply gets an amber dot without using an attempt toward the limit. Entry and activation requests add no dots. Turning off **Show attempts** leaves the count and history available in the course details.
+**The 6px dots below the strip record completed attempts.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. During a live run, a full course gets a red dot and an amber strip while it waits. A closed reply gets an amber dot without using an attempt toward the limit. Entry and activation requests add no dots. Turning off **Show attempts** leaves the count and history available in the course details.
 
 Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](shiep/webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 

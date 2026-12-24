@@ -30,9 +30,13 @@ See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
 
 ### Test run
 
-Click **Test run** to check the selected accounts against the configured registrar, including unsaved plan edits. Each account opens its own session and reads the tables and course lists for its plan. **Verified** means the account could access the table and every course ID in that entry was listed, including fallback choices. Open a failed entry to see what needs attention.
+An account can pass **Verify** even if you pasted a course ID into the wrong table. If the registrar makes course lists available before enrollment opens, you can catch that mistake early with **Test run**.
 
-The scheduler then uses random local replies to exercise retries and fallbacks. A test run never submits courses or saves the draft. It cannot predict eligibility, seat availability or whether a submission will succeed. Choose **Review plan** to return. Starting a real run still requires **Start run** and confirmation.
+Course lists can differ by account, so each selected account reads its own tables from the configured registrar. The check includes unsaved edits. On the board, **Verified** means the account could open the table and find every ID in that entry, including fallbacks. Open a failed entry to see what needs attention.
+
+Once an account disconnects, random local replies let you see how the scheduler retries a full course or switches to a fallback after a conflict. Two tests of the same plan can show different attempts. These replies cannot predict eligibility, seat availability or whether a submission will succeed.
+
+**Test run** never saves your draft or submits courses. Choose **Review plan** to return. Starting a real run still requires **Start run** and confirmation.
 
 ## Configuration
 
@@ -67,6 +71,8 @@ The CLI reads `config.toml` without modifying it. Edit your plan in the web UI o
 Use Ctrl+C to exit. Both modes wait for enrollment to open. `--endless` works like **Keep trying** in the browser. See [session and scheduling behavior](about_access_permissions.md) for details.
 
 ## Local simulator
+
+Developers use the simulator to test the full submission process. **Start run** sends enrollment requests to a local registrar with sample accounts. To check your own account and plan, use [**Test run**](#test-run) with your usual configuration.
 
 ```sh
 uv run --frozen python -m simulator --web
