@@ -263,6 +263,27 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(counts["g1"]["enrolled"], 34)
         self.assertEqual(counts["g2"]["enrolled"], 23)
 
+    async def test_unconfirmed_reply_after_enrollment_never_submits_an_alternative(self):
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": [["g1", "g2"]]}
+        ])
+        request = Registrar.request
+
+        async def ambiguous(client, suffix, **options):
+            response = await request(client, suffix, **options)
+            if suffix == "!batchOperator.action":
+                return "未发现时间冲突"
+            return response
+
+        with patch.object(Registrar, "request", ambiguous):
+            await self.post("runs", status=201, labels=["林同学"])
+            async with self.client.get("/api/events") as events:
+                group, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual((group["id"], group["status"], group["attempts"]), ("g1", "unknown", 1))
+        counts = await self.post("check")
+        self.assertEqual(counts["g1"]["enrolled"], 35)
+        self.assertEqual(counts["g2"]["enrolled"], 22)
+
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
         await self.post("catalog", label="林同学")
         await self.post(

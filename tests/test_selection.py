@@ -53,7 +53,6 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         for text, code in (
             ("选课失败：已经选过该课程的其他教学班", "rejected"),
             ("选课失败：已经选过的其他课程与这门课有冲突", "conflict"),
-            ("已选过该课程，学分超过上限", "rejected"),
             ("已经选过其他课程，该教学班名额已满", "full"),
         ):
             with self.subTest(text=text):
@@ -68,6 +67,9 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("选课失败：学分限制", "rejected"),
             ("选课学分已满", "rejected"),
             ("选课失败：与其他教学班时间冲突", "conflict"),
+            ("上课时间冲突", "conflict"),
+            ("该教学班人数已满", "full"),
+            ("本课程选课人数已经达到上限", "full"),
             ("选课失败", "error"),
             ("服务器内部错误", "error"),
             ("Error", "error"),
@@ -91,6 +93,16 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("无法判断名额是否已满", "unknown"),
             ("没有冲突", "unknown"),
             ("学分满足要求", "unknown"),
+            ("已满足选课条件", "unknown"),
+            ("您已满足该课程的先修要求", "unknown"),
+            ("未发现时间冲突", "unknown"),
+            ("与其他课程无时间冲突", "unknown"),
+            ("选课结果处理中，请留意时间冲突提示", "unknown"),
+            ("该课程您已经选过，当前名额已满", "unknown"),
+            ("已选过该课程，学分超过上限", "unknown"),
+            ("名额已满，请等待最终选课结果", "unknown"),
+            ("<p>已选过该教学班</p><p>人数已满</p>", "unknown"),
+            ("已满足选课学分上限要求", "unknown"),
             ("检查课程冲突时发生错误", "error"),
             ("获取学分限制失败", "error"),
         ):

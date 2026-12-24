@@ -83,33 +83,36 @@ def selection_receipt(text):
     if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
         return "selected", "Enrolled"
 
-    # Switching choices can enroll a second course. A question, mixed result
-    # or failed check does not establish that the first choice was refused.
-    unclear = "Result unclear. Check the portal before retrying"
-    if re.search(r"成功|success|是否|[?？]", text, re.I):
-        raise EamsError("unknown", unclear)
-    failed = "Enrollment request failed. Check the portal"
-    detail = re.sub(r"(?:选课|操作)失败", "", text)
+    # Only a complete refusal may trigger another POST. A keyword can also
+    # occur in a question, a negation, or a note after a positive result.
+    detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
     declined = detail != text
-    if re.search(r"失败|错误|fail|error", detail, re.I):
-        raise EamsError("error", failed)
-    if "冲突" in text and not re.search(r"(?:无|不|没有|不存在)冲突", text):
+    if re.fullmatch(
+        r"(?:与(?:其他|已选)(?:课程|教学班)|已经?选过的其他课程与这门课)?"
+        r"(?:上课时间|时间|课程|选课)?(?:有|发生|存在)?冲突",
+        detail,
+    ):
         raise EamsError("conflict", "Course conflict")
-    if re.search(r"学分(?:已经?满|已经?达|达到上限|超过|超出)|(?:超过|超出|达到)(?:选课)?学分上限", text) or (
-        declined and re.search(r"学分(?:限制|上限)", text)
-    ):
+    if re.fullmatch(
+        r"(?:选课)?学分(?:已经?满|(?:已经?)?(?:达到?|超过|超出)上限)"
+        r"|(?:超过|超出|达到)(?:选课)?学分上限",
+        detail,
+    ) or (declined and detail in {"学分限制", "学分上限"}):
         raise EamsError("rejected", "Credit limit exceeded")
-    if re.search(r"已满|人数已经?达|(?:已达|达到|超过|超出)(?:人数|容量)上限", text) or (
-        declined and re.search(r"(?:人数|容量)上限", text)
-    ):
+    if re.fullmatch(
+        r"(?:(?:\d+(?:\.\d+)?学分|已经?选过其他课程)[，,])?"
+        r"(?:[本该]?(?:教学班|课程))?(?:选课)?"
+        r"(?:(?:名额|人数|容量)?已经?满员?|人数已经?达到?上限|(?:已达|达到|超过|超出)(?:人数|容量)上限)",
+        detail,
+    ) or (declined and re.fullmatch(r"(?:教学班)?(?:人数|容量)上限", detail)):
         raise EamsError("full", "Course full")
-    if any(word in text for word in ("不符合选课", "不满足选课", "没有选课资格", "不在选课范围", "先修课未通过")):
+    if re.fullmatch(r"(?:不符合|不满足)选课(?:条件|要求)|没有选课资格|不在选课范围内?|先修课未通过", detail):
         raise EamsError("rejected", "Enrollment declined. Check the course requirements")
-    if "选课失败" in text and "选过" in text and "其他教学班" in text:
+    if declined and re.fullmatch(r"[您你]?已经?选过该课程的其他教学班", detail):
         raise EamsError("rejected", "Already enrolled in a different section")
-    if declined:
-        raise EamsError("error", failed)
-    raise EamsError("unknown", unclear)
+    if re.search(r"失败|错误|fail|error", text, re.I) and not re.search(r"成功|success|选过|[?？]", text, re.I):
+        raise EamsError("error", "Enrollment request failed. Check the portal")
+    raise EamsError("unknown", "Result unclear. Check the portal before retrying")
 
 
 class Registrar:
