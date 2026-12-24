@@ -162,6 +162,106 @@ function openIds() {
   $('ids-dialog').showModal();
 }
 
+// Leave rows in place during a drag. A group and its choices have separate lists.
+function dragRow(event, row, from, finish) {
+  const grip = event.currentTarget, list = row.parentElement;
+  const rows = [...list.children], pane = $('selected');
+  const scroller = getComputedStyle(pane).overflowY === 'auto' ? pane : document.scrollingElement;
+  const events = new AbortController(), {signal} = events;
+  let point, to = from, frame;
+
+  function position({clientX, clientY}) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    const index = rows.findIndex(item => item.contains(hit));
+    return index < 0 ? from : index;
+  }
+
+  function preview() {
+    cancelAnimationFrame(frame);
+    const next = position(point);
+    const area = pane.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    if (next !== to) {
+      rows[to].classList.remove('drop-before', 'drop-after');
+      to = next;
+      if (to !== from) rows[to].classList.add(to < from ? 'drop-before' : 'drop-after');
+    }
+
+    // A scroll event moves the marker even when the pointer stays at the edge.
+    const {clientX: x, clientY: y} = point;
+    if (x < bounds.left || x > bounds.right) return;
+    const top = Math.max(0, area.top), bottom = Math.min(innerHeight, area.bottom);
+    let delta = 0;
+    if (y < top + 36 && bounds.top < top) delta = Math.max(-10, bounds.top - top);
+    if (y > bottom - 36 && bounds.bottom > bottom) delta = Math.min(10, bounds.bottom - bottom);
+    if (delta) frame = requestAnimationFrame(() => scroller.scrollBy(0, delta));
+  }
+
+  function end(e) {
+    if (e.pointerId != null && e.pointerId !== event.pointerId) return;
+    events.abort();
+    cancelAnimationFrame(frame);
+    rows[to].classList.remove('drop-before', 'drop-after');
+    row.classList.remove('dragging');
+    if (e.type === 'pointerup' && row.isConnected && !planLocked()) finish(point ? position(e) : null);
+  }
+
+  grip.setPointerCapture(event.pointerId);
+  grip.addEventListener('pointermove', e => {
+    if (e.pointerId !== event.pointerId) return;
+    if (!point) {
+      if (Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < 5) return;
+      row.classList.add('dragging');
+      window.addEventListener('scroll', preview, {capture: true, signal});
+    }
+    point = e;
+    preview();
+  }, {signal});
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) document.addEventListener(type, end, {signal});
+  for (const type of ['blur', 'resize', 'hashchange']) window.addEventListener(type, end, {signal});
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') end(e); }, {signal});
+}
+
+function reorderGrip(row, description, index, length, move) {
+  let tapped;
+  const grip = button('', 'Move ' + description + ', position ' + (index + 1) + ' of ' + length, e => {
+    // Pointer capture also delivers a click after a cancelled drag. Keyboard clicks have no detail.
+    if (e.detail && !tapped) return;
+    const select = el('select', 'position');
+    select.setAttribute('aria-label', 'Move ' + description + ' to position');
+    for (let i = 1; i <= length; i++) select.add(new Option(String(i)));
+    select.selectedIndex = index;
+    select.onchange = () => move(select.selectedIndex);
+    select.onblur = () => { select.remove(); grip.hidden = false; };
+    select.onkeydown = e => {
+      if (e.key !== 'Escape') return;
+      select.blur();
+      grip.focus();
+    };
+    grip.before(select);
+    grip.hidden = true;
+    select.focus();
+    if (e.isTrusted) select.showPicker?.();
+  });
+  grip.className = 'grip';
+  grip.title = 'Drag to reorder, click to choose a position, or use the arrow keys';
+  grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown Home End');
+  grip.onkeydown = e => {
+    const to = {ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: length - 1}[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    if (to >= 0 && to < length && to !== index) move(to);
+  };
+  grip.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary || planLocked()) return;
+    tapped = false;
+    dragRow(e, row, index, to => {
+      tapped = to === null;
+      if (!tapped && to !== index) move(to);
+    });
+  };
+  return grip;
+}
+
 export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggestTerm, discard, review, edited}) {
   function sync() {
     const locked = planLocked();
@@ -195,30 +295,27 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     return Array.from($('selected').children).find(node => node.dataset.profile === table.profileId);
   }
 
-  function move(table, row, offset, choice = null) {
+  function move(table, row, to, choice = null) {
     const plan = ids(table).slice();
     const items = choice === null ? plan : plan[row].slice();
     const index = choice ?? row;
     const [item] = items.splice(index, 1);
-    if (offset !== null) items.splice(index + offset, 0, item);
+    if (to !== null) items.splice(to, 0, item);
     if (choice !== null) plan[row] = items.length === 1 ? items[0] : items;
     edit(table, plan);
-    const position = Math.min(index + (offset ?? 0), items.length - 1);
+    const position = Math.min(to ?? index, items.length - 1);
     const entry = planSection(table)?.querySelectorAll('li')[choice === null ? position : row];
     const head = choice === null || items.length === 1 ? 0 : position + 1;
-    const controls = entry?.querySelectorAll('.item-head')[head]?.querySelectorAll('.buttons button');
-    const target = controls?.[offset === null ? 2 : offset < 0 ? 0 : 1];
-    (target && !target.disabled ? target : controls?.[2] ?? $('add-ids')).focus();
+    const target = entry?.querySelectorAll('.item-head')[head]?.querySelector(to === null ? '.remove' : '.grip');
+    (target ?? $('add-ids')).focus();
   }
 
-  function itemHead(title, description, index, length, change) {
-    const head = el('div', 'item-head'), actions = el('div', 'buttons');
-    const up = button('↑', 'Move up, ' + description, () => change(-1));
-    const down = button('↓', 'Move down, ' + description, () => change(1));
-    up.disabled = index === 0;
-    down.disabled = index === length - 1;
-    actions.append(up, down, button('×', 'Remove ' + description, () => change(null)));
-    head.append(el('strong', '', title), actions);
+  function itemHead(row, title, description, index, length, change) {
+    const head = el('div', 'item-head');
+    if (length > 1) head.append(reorderGrip(row, description, index, length, change));
+    const remove = button('×', 'Remove ' + description, () => change(null));
+    remove.classList.add('remove');
+    head.append(el('strong', '', title), remove);
     return head;
   }
 
@@ -280,12 +377,12 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
       }
       group.append(header, list);
       entries.forEach((item, i) => {
-        const row = el('li');
+        const row = el('li', item.choices ? 'fallback-group' : 'plan-course');
         const options = choicesFor(item);
+        let choices;
         if (item.choices) {
-          row.className = 'fallback-group';
           const name = 'choices for ' + (options[0].name || options[0].id);
-          const head = itemHead('Choose one of ' + options.length, name, i, plan.length, offset => move(table, i, offset));
+          const head = itemHead(row, 'Choose one of ' + options.length, name, i, plan.length, to => move(table, i, to));
           const split = button('Ungroup', 'Ungroup ' + name, () => {
             const next = plan.slice();
             next.splice(i, 1, ...plan[i]);
@@ -294,18 +391,19 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
           });
           split.classList.add('ungroup');
           head.lastChild.before(split);
-          row.append(head);
+          choices = el('div', 'choices');
+          row.append(head, choices);
         }
         options.forEach((course, j) => {
           const title = course.name || 'ID ' + course.id;
           const id = course.name ? 'ID ' + course.id : '';
           const description = meta(title, course.teacher, id);
-          const block = el('div', 'plan-course');
+          const block = choices ? el('div', 'plan-course') : row;
           const head = item.choices
-            ? itemHead((j + 1) + '. ' + title, description, j, options.length, offset => move(table, i, offset, j))
-            : itemHead(title, description, i, plan.length, offset => move(table, i, offset));
+            ? itemHead(block, (j + 1) + '. ' + title, description, j, options.length, to => move(table, i, to, j))
+            : itemHead(block, title, description, i, plan.length, to => move(table, i, to));
           block.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
-          row.append(block);
+          choices?.append(block);
         });
         list.append(row);
         const credits = options.map(c => c.credits == null ? NaN : Number(c.credits));

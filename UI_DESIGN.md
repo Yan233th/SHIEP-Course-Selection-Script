@@ -34,6 +34,10 @@ At 840px and narrower, stack the columns and provide **View plan** to jump to th
 
 Show **Group choices** next to a table name when it has at least two plan entries. Let students select alternatives in place. Preserve plan order and put the group at the first selected position. Keep group controls above the indented choices. **Ungroup** keeps every course.
 
+Use one six-dot handle on the left of each movable row. Keeping the drag target separate from the title leaves room for long names and lets students scroll by swiping the text. The group handle moves the whole entry within its table. Indented handles change only the order of choices within that group.
+
+Keep rows still during a drag so a tall group cannot shift the target under the pointer. Tint the source and mark the insertion point with a thin navy line. Dropping outside the list or pressing Escape cancels the move. A click or tap offers a position picker. With the handle focused, Up and Down move one place. Home and End move to the first and last positions. Keep focus on the moved item.
+
 Show one board strip per plan entry. A fallback group uses the same strip as its active choice changes. Keep the current position below it and show every choice in the details. Check seats for every option. When their credit values differ, show a range for the plan.
 
 ## Controls and feedback
@@ -100,3 +104,4 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 2. Run in standard mode. The first attempt for `g3` returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.
 4. Add `g1` and `g2`, choose **Group choices** and check both. Visit **Enrollment** and **Settings**. Starting a run and saving must be unavailable. Follow the **Catalog** link back to the checked choices. Press Escape to cancel, then repeat and click **Group**. Review should now show a single entry for the two alternatives.
+5. In **Catalog**, drag the group above `g3`, then drag `g2` above `g1` inside it. Try dropping `g2` outside its group. The first entry should still be the group with `g2` first. Save the plan, reload and confirm the order in **Review**.
