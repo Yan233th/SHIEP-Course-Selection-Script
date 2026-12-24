@@ -155,7 +155,7 @@ class Selection:
                     next_request = now() + delay
                     continue
                 transient = 0
-                if code == "closed" or (not sending and entered and code == "rejected"):
+                if code == "closed" or (not sending and entered and code in {"error", "invalid"}):
                     # An unopened profile has no bearing on a course's priority.
                     waiting = code == "closed" and self.endless
                     active.discard(item.profile)

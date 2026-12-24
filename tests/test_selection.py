@@ -61,6 +61,19 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                     selection_receipt(text)
                 self.assertEqual(caught.exception.code, code)
 
+    def test_only_explicit_business_rules_count_as_rejections(self):
+        for text, code in (
+            ("选课失败：不符合选课条件", "rejected"),
+            ("选课失败", "error"),
+            ("服务器内部错误", "error"),
+            ("Error", "error"),
+            ("名额已满", "full"),
+            ("达到上限", "unknown"),
+        ):
+            with self.subTest(text=text), self.assertRaises(EamsError) as caught:
+                selection_receipt(text)
+            self.assertEqual(caught.exception.code, code)
+
     def test_never_assume_success(self):
         for text in (
             "",

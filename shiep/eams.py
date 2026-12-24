@@ -67,7 +67,7 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
     if status == 503:
         raise EamsError("unavailable", "Registrar unavailable (HTTP 503)", delay)
     if status != 200:
-        code = "unknown" if submitting and (status >= 500 or status < 300 or status == 408) else "rejected"
+        code = "unknown" if submitting and (status >= 500 or status < 300 or status == 408) else "error"
         raise EamsError(code, f"Registrar returned HTTP {status}")
     if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
         raise EamsError("closed", "Enrollment is closed")
@@ -84,8 +84,12 @@ def selection_receipt(text):
         raise EamsError("rejected", "Credit limit exceeded")
     if any(word in text for word in ("已满", "人数已达", "人数已经达到", "人数上限", "容量上限")):
         raise EamsError("full", "Course full")
-    if any(word in text.lower() for word in ("失败", "错误", "上限", "已达", "已经达到", "fail", "error")):
+    if any(word in text for word in ("不符合选课", "不满足选课", "没有选课资格", "不在选课范围", "先修课未通过")):
         raise EamsError("rejected", "Enrollment declined. Check the course requirements")
+    if "选课失败" in text and "选过" in text and "其他教学班" in text:
+        raise EamsError("rejected", "Already enrolled in a different section")
+    if any(word in text.lower() for word in ("失败", "错误", "fail", "error")):
+        raise EamsError("error", "Enrollment request failed. Check the portal")
     # A rejection can mention a previous enrollment in a different section.
     if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", text):
         return "already", "Already enrolled"
@@ -166,7 +170,7 @@ class Registrar:
     async def activate(self, profile):
         text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
         if not text.strip():
-            raise EamsError("rejected", "Could not load the table. No courses submitted")
+            raise EamsError("invalid", "Could not load the table. No courses submitted")
         return text
 
     async def select(self, profile, course_id):
@@ -241,7 +245,7 @@ async def catalog(config, user, profiles=None):
                 if term and term not in terms:
                     terms.append(term)
             except EamsError as exc:
-                if exc.code not in {"closed", "invalid", "rejected"}:
+                if exc.code not in {"closed", "invalid", "error"}:
                     raise
                 warnings.append(f"Table {profile} · {exc}")
         if not tables:

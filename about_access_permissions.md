@@ -25,7 +25,8 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 | HTTP 503 on submission | Defer that course with increasing delays. Standard mode allows three attempts |
 | Rate limit | Pause the account with increasing delays and respect `Retry-After`. Standard mode stops after three consecutive responses |
 | Expired login | Stop the account and report its pending courses |
-| Conflict or rejection | Finish that course |
+| Conflict or explicit enrollment restriction | Finish that course |
+| Request error | Stop the affected request. A generic error does not establish that the course is unavailable |
 | Timeout after submission or unclear receipt | Mark the result for manual confirmation. Never retry it automatically |
 
 For a retryable course, a floating-point penalty starts at 1 and is multiplied by 1.2 on each deferral. The integer part determines the insertion index in the remaining queue, capped at the queue length. A closed table does not increase the penalty. The scheduler waits until a course is eligible or a stop is requested.

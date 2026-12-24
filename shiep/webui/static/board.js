@@ -8,7 +8,7 @@ const tones = {
 const outcomes = {
   full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', expired: 'Session expired', conflict: 'Course conflict',
   unavailable: 'Registrar unavailable', limited: 'Rate limited', unknown: 'Unconfirmed', closed: 'Enrollment closed',
-  rejected: 'Declined', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
+  rejected: 'Declined', error: 'Request failed', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
 const tone = status => tones[status] ?? 'failed';
 const receiptTone = code => ['limited', 'unavailable'].includes(code) ? 'retry' : tone(code);

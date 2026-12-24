@@ -75,6 +75,7 @@ class CourseDataTests(unittest.TestCase):
             (429, "", "limited"),
             (200, "过快点击", "limited"),
             (503, "", "unavailable"),
+            (400, "Bad request", "error"),
             (500, "", "unknown"),
             (200, "当前选课不开放", "closed"),
         ]:
