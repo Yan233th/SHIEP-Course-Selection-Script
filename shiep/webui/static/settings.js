@@ -8,12 +8,16 @@ const cookieTabs = $('cookie-tabs').children;
 const paste = $('cookie-header');
 let editing;
 
-function syncCookies() {
+function syncCookies(error = '') {
   const count = cookieNames.filter(key => form.elements[key].value.trim()).length;
-  paste.placeholder = count ? 'Paste again to replace'
-    : editing?.configured ? 'Paste to replace saved cookies' : 'Cookie header or rows from DevTools';
-  notice('cookie-status', count ? countLabel(count, 'cookie') : '');
-  notice('cookie-error');
+  const complete = count === cookieNames.length;
+  if (error && (count || editing?.configured)) paste.placeholder = 'Cookies unchanged. Paste again.';
+  else if (complete) paste.placeholder = 'Both cookies detected. Paste to replace.';
+  else if (count) paste.placeholder = 'Paste both cookies to replace.';
+  else if (editing?.configured) paste.placeholder = 'Cookies saved. Paste to replace.';
+  else paste.placeholder = 'Cookie header or rows from DevTools';
+  notice('cookie-status', count ? countLabel(count, 'cookie') : '', complete && !error ? 'success' : '');
+  notice('cookie-error', error, 'error');
 }
 
 function selectCookieTab(selected) {
@@ -36,12 +40,12 @@ function fillCookies(text) {
     if (!cookieNames.includes(key)) continue;
     const value = (pair[pos] === '\t' ? pair.split('\t', 2)[1] : pair.slice(pos + 1)).trim();
     if (values.has(key) || !/^[\x21-\x7e]+$/.test(value) || /[",]/.test(value)) {
-      return notice('cookie-error', 'Check for invalid or duplicate cookie values.', 'error');
+      return syncCookies('Check for invalid or duplicate cookie values.');
     }
     values.set(key, value);
   }
   if (values.size !== cookieNames.length) {
-    return notice('cookie-error', 'Include both JSESSIONID and SERVERNAME.', 'error');
+    return syncCookies('Include both JSESSIONID and SERVERNAME.');
   }
   for (const [key, value] of values) form.elements[key].value = value;
   syncCookies();
