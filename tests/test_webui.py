@@ -193,7 +193,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_query_and_partial_failure(self):
         result = await self.post("catalog", label="林同学")
-        self.assertEqual([len(rows) for rows in result["tables"].values()], [6, 3])
+        self.assertEqual([len(rows) for rows in result["tables"].values()], [6, 4])
+        self.assertIn("910001", {row["id"] for row in result["tables"]["major"]})
+        self.assertEqual(result["counts"]["910001"], {"enrolled": 0, "limit": 60})
+        self.assertGreater(len(result["counts"]), sum(map(len, result["tables"].values())))
         self.assertIsNone(result["counts"]["m3"]["limit"])
         self.assertEqual(result["counts"]["g2"]["enrolled"], 22)
         await self.post("catalog", status=400, label="林同学", profileId="wrong")

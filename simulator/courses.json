@@ -91,6 +91,16 @@
       "type": "专业选修",
       "enrolled": "N/A",
       "limit": "N/A"
+    },
+    {
+      "id": 910001,
+      "no": "EE321.01",
+      "name": "信号与系统",
+      "teacher": "顾言",
+      "credits": 3.0,
+      "type": "专业选修",
+      "enrolled": 0,
+      "limit": 60
     }
   ]
 }

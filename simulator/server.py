@@ -9,8 +9,6 @@ from aiohttp import web
 
 BASE = "/eams/stdElectCourse"
 COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
-
-
 ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-student-2"}}
 TERM = {"projectId": "1", "semesterId": "386"}
 TABLES = {"general": "通识选修", "major": "专业选修"}
@@ -33,7 +31,7 @@ def sample_config(origin):
 
 def make_target(*, randomize=True):
     profiles = json.loads(Path(__file__).with_name("courses.json").read_text(encoding="utf-8"))
-    catalog = {c["id"]: c for courses in profiles.values() for c in courses}
+    catalog = {str(c["id"]): c for courses in profiles.values() for c in courses}
     selected = set()
     transient_failures = set()
     drop = None
@@ -47,50 +45,55 @@ def make_target(*, randomize=True):
 
     @web.middleware
     async def verify_request(request, handler):
+        if request.path == "/login":
+            return web.Response(text="请先登录", content_type="text/html")
         if not any(
             all(request.cookies.get(k) == v for k, v in cookies.items()) for cookies in ACCOUNTS.values()
         ):
-            raise web.HTTPUnauthorized()
+            raise web.HTTPFound(location="/login")
         return await handler(request)
 
-    async def entry(request):
-        return web.Response(text="模拟选课入口")
-
     async def index(request):
-        if request.query.get("projectId") != TERM["projectId"]:
+        if request.path.endswith("!innerIndex.action") and request.query.get("projectId") != TERM["projectId"]:
             raise web.HTTPBadRequest()
         rows = "".join(
             f'<div><h2>{name}</h2><div><a href="{BASE}!defaultPage.action?electionProfile.id={pid}">'
-            'Enter</a></div></div>' for pid, name in TABLES.items()
+            '进入选课</a></div></div>' for pid, name in TABLES.items()
         )
         return web.Response(text=f'<div class="ajax_container">{rows}</div>', content_type="text/html")
 
     async def profile(request):
-        if request.query.get("electionProfile.id") not in profiles:
+        pid = request.query.get("electionProfile.id")
+        if pid not in profiles:
             raise web.HTTPNotFound()
         script = f'{BASE}!queryStdCount.action?projectId={TERM["projectId"]}&amp;semesterId={TERM["semesterId"]}'
-        return web.Response(text=f'<script id="qr_script" src="{script}"></script>', content_type="text/html")
+        page = (
+            f'<script src="{BASE}!data.action?profileId={pid}"></script>'
+            f'<script id="qr_script" src="{script}"></script>'
+        )
+        return web.Response(text=page, content_type="text/html")
 
     async def lessons(request):
         courses = profiles.get(request.query.get("profileId"))
         if courses is None:
             raise web.HTTPNotFound()
-        rows = [
-            {
-                **{k: c[k] for k in ("id", "no", "name", "credits")},
-                "courseTypeName": c["type"],
-                "teachers": c["teacher"],
-            }
+        # EAMS sends JavaScript literals with bare keys and single-quoted strings.
+        rows = ",".join(
+            f"{{id:{c['id']!r},no:{c['no']!r},name:{c['name']!r},credits:{c['credits']!r},"
+            f"stdCount:{c['enrolled']!r},limitCount:{c['limit']!r},"
+            f"courseTypeName:{c['type']!r},teachers:{c['teacher']!r}}}"
             for c in courses
-        ]
-        return web.Response(text="var lessonJSONs = " + json.dumps(rows, ensure_ascii=False) + ";")
+        )
+        return web.Response(text=f"var lessonJSONs = [{rows}];", content_type="text/javascript")
 
     async def counts(request):
         if dict(request.query) != TERM:
             raise web.HTTPBadRequest()
-        return web.json_response(
-            {c["id"]: {"sc": c["enrolled"], "lc": c["limit"]} for c in catalog.values()}
-        )
+        rows = [f"{cid!r}:{{sc:{c['enrolled']!r},lc:{c['limit']!r}}}" for cid, c in catalog.items()]
+        # The term also includes lessons outside the student's visible tables.
+        rows.append("'990001':{sc:10,lc:30}")
+        script = "window.lessonId2Counts = {" + ",".join(rows) + "}"
+        return web.Response(text=script, content_type="text/javascript")
 
     async def enroll(request):
         nonlocal drop
@@ -100,7 +103,7 @@ def make_target(*, randomize=True):
         if (
             form.get("optype") != "true"
             or flags != "true:0"
-            or not any(c["id"] == course_id for c in courses)
+            or not any(str(c["id"]) == course_id for c in courses)
         ):
             raise web.HTTPBadRequest()
         course = catalog[course_id]
@@ -129,7 +132,7 @@ def make_target(*, randomize=True):
     app.on_cleanup.append(cancel_drop)
     app.add_routes(
         [
-            web.get(BASE + ".action", entry),
+            web.get(BASE + ".action", index),
             web.get(BASE + "!innerIndex.action", index),
             web.get(BASE + "!defaultPage.action", profile),
             web.get(BASE + "!data.action", lessons),
