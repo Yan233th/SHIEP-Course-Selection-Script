@@ -34,6 +34,8 @@ Show one board strip per plan entry. A fallback group uses the same strip as its
 
 For a group skipped because of an earlier run, show the recorded choice in its actual position. Distinguish earlier enrollments in the summary. Show no attempt dots for a course that received no submission in this run.
 
+In **Review plan**, label skipped entries **Previously enrolled** or **Unconfirmed**. Keep **Clear record** inside the course details. Ask the student to verify the course is absent in the portal. Clearing a record refreshes the preview without submitting anything.
+
 ## Controls and feedback
 
 Use a filled navy button for the main action in a group, outlines for secondary actions and text buttons for **Verify** and **Edit**. Reserve red actions for **Stop run** and **Delete account**.
@@ -94,3 +96,4 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 2. Run in standard mode. The first attempt for `g3` returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.
 4. Add `g1` and `g2`, choose **Group choices** and check both. Visit **Enrollment** and **Settings**. Starting a run and saving must be unavailable. Follow the **Catalog** link back to the checked choices. Press Escape to cancel, then repeat and click **Group**. Review should now show a single entry for the two alternatives.
+5. In a fresh simulator, group `m2` and `m1` in that order. Start a standard run and wait for the fallback to enroll. Choose **New run** and check seats after five seconds. The first choice now has a seat, but the preview should still show the second choice as previously enrolled. Open it, click **Clear record** and cancel. **Start run** should stay disabled.

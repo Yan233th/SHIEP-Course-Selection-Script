@@ -28,7 +28,9 @@ A service restart clears the run board and cached course titles. Saved plans rem
 
 The CLI and web UI share a private `config.enrollments.toml` beside the configuration. If an earlier run enrolled a choice, later runs skip its group even if the first choice opens up. An unconfirmed submission blocks that lesson and any group containing it. Independent courses with confirmed results can still be submitted again.
 
-Check the university portal before retrying. Seat counts cannot identify your enrollments. The file covers only submissions made with this configuration, server, account label and table. Keep it with your plan, use one runner at a time and avoid changing labels by hand. If you enrolled elsewhere, remove the corresponding group from this plan. After confirming a lesson is absent from your enrollment, you can remove its entry from the records file while no run is active.
+**Review plan** marks skipped courses. If you have dropped a course or received an unclear reply, check the university portal. Once you verify that you are not enrolled, open the course in the preview and choose **Clear record**. This clears only that local entry. You still need to start and confirm a new run.
+
+Seat counts cannot identify your enrollments. Records cover only submissions made with this configuration, server, account label and table. Keep the file with your plan, use one runner at a time and avoid changing labels by hand. If you enrolled elsewhere, remove the corresponding group from this plan.
 
 See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
 

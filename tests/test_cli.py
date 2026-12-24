@@ -1,14 +1,16 @@
 """Exercise the real CLI as a subprocess with a private configuration."""
 
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import tomli_w
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestClient, TestServer
 
+from shiep.webui.app import make_app
 from simulator.server import ACCOUNTS, COOKIES, TERM, make_target, sample_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,6 +64,35 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Course ID g1:", again)
         self.assertIn("Course ID g5: Already selected.", again)
         self.assertIn("Enrolled: 34/40", await cli(directory, "--inquire", "1\nid=g1\nn\nq\n"))
+
+    async def test_cli_and_web_share_confirmed_choices_across_restarts(self):
+        target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = sample_config(str(target.make_url("/")).rstrip("/"))
+        path = directory / "config.toml"
+        table = config["USER_CONFIGS"][0]["tables"][0]
+        table["course_ids"] = [["g4", "g2"]]
+        path.write_text(tomli_w.dumps(config))
+        self.assertIn("Course ID g2: Selection Succeeded!", await cli(directory, "--start"))
+        table["course_ids"] = [["g1", "g2"], ["g4", "g5"]]
+        path.write_text(tomli_w.dumps(config))
+        for _ in range(2):
+            async with TestClient(TestServer(make_app(path))) as client:
+                view = await (await client.get("/api/config")).json()
+                data = {"revision": view["revision"], "labels": ["林同学"]}
+                headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+                async with client.post("/api/runs", json=data, headers=headers) as response:
+                    self.assertEqual(response.status, 201)
+                async with client.get("/api/events") as events, asyncio.timeout(5):
+                    while True:
+                        snapshot = json.loads((await events.content.readuntil(b"\n\n"))[6:]).get("run")
+                        if snapshot and snapshot["state"] == "finished":
+                            break
+                held = snapshot["courses"][0]
+                self.assertEqual((held["id"], held["status"], held["attempts"]), ("g2", "recorded", 0))
+        table["course_ids"] = [["g1", "g5"]]
+        path.write_text(tomli_w.dumps(config))
+        self.assertIn("Course ID g5: Enrolled in an earlier run", await cli(directory, "--start"))
 
     async def test_read_only_workflow(self):
         target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))

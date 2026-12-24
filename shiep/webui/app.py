@@ -6,9 +6,10 @@ from pathlib import Path
 
 from aiohttp import web
 
-from shiep.config import ConfigError, field, lesson_ids, require
+from shiep.config import ConfigError, field, identifier, lesson_ids, require
 from shiep.course_data import profile_ids
 from shiep.eams import EamsError, Registrar, catalog, fetch_enrollments, validate_account
+from shiep.enrollments import Enrollments
 from shiep.webui.runs import Runs
 from shiep.webui.settings import Settings, StaleConfig, account_cookies, get_user
 
@@ -154,6 +155,33 @@ class Interface:
                 case "check":
                     return web.json_response(await fetch_enrollments(config))
 
+    async def records(self, request):
+        data = await body(request)
+        _, view = self.read(field(data.get("revision")))
+        records = Enrollments(view["origin"], self.settings.path)
+        return web.json_response({
+            user["label"]: {
+                table["profileId"]: records.table(user["label"], table["profileId"])
+                for table in user["tables"]
+            }
+            for user in view["accounts"]
+        })
+
+    async def clear_record(self, request):
+        data = await body(request)
+        self.require_idle()
+        config, view = self.read(field(data.get("revision")))
+        label = field(data.get("label"))
+        profile, lesson = identifier(data.get("profileId")), identifier(data.get("id"))
+        require(profile in profile_ids(get_user(config, label)), "Course table not found")
+        require(data.get("verifiedAbsent") is True, "Check your enrollment in the portal first")
+        records = Enrollments(view["origin"], self.settings.path)
+        previous = records.table(label, profile).get(lesson)
+        if not previous or data.get("outcome") != previous:
+            raise web.HTTPConflict(text="Enrollment record changed. Review the plan again")
+        records.record(label, profile, lesson, None)
+        return web.json_response({"cleared": True})
+
     async def start(self, request):
         data = await body(request)
         self.require_idle()
@@ -187,6 +215,8 @@ def make_app(path=Path("config.toml")):
             web.get("/api/config", ui.config),
             web.post("/api/config", ui.save),
             web.post("/api/{action:tables|catalog|check|validate}", ui.query),
+            web.post("/api/records", ui.records),
+            web.post("/api/records/clear", ui.clear_record),
             web.post("/api/runs", ui.start),
             web.post("/api/runs/{id}/stop", ui.stop),
             web.get("/api/events", ui.runs.events),
