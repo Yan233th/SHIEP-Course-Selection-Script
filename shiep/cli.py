@@ -146,6 +146,8 @@ async def inquire():
         return
     for warning in result["warnings"]:
         print(warning)
+    if term := result["term"]:
+        print(f"Detected project ID: {term['projectId']}, semester ID: {term['semesterId']}")
     courses = [
         dict(row, profileId=pid, **result["counts"].get(row["id"], {"enrolled": None, "limit": None}))
         for pid, rows in result["tables"].items()

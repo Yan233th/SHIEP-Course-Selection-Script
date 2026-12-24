@@ -12,7 +12,7 @@ from shiep.eams import EamsError, Registrar
 from shiep.selection import Selection
 from shiep.webui.app import make_app
 from shiep.webui.runs import LOG_LIMIT
-from simulator.server import COOKIES, make_target, sample_config
+from simulator.server import COOKIES, TERM, make_target, sample_config
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -200,8 +200,18 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", action="inquiry", account="林同学", semesterId="wrong")
         result = await self.post("catalog", label="林同学", profileId="general")
         self.assertEqual(len(result["tables"]["general"]), 6)
+        self.assertEqual(result["term"], TERM)
+        self.assertEqual(self.config["inquiry"]["semesterId"], "wrong")
         self.assertTrue(result["warnings"])
         self.assertEqual(result["counts"], {})
+
+    async def test_mixed_terms_leave_the_choice_to_the_user(self):
+        pages = [f'<script id="qr_script" src="/count?projectId=1&semesterId={n}"></script>' for n in (1, 2)]
+        with patch.object(Registrar, "activate", side_effect=pages):
+            result = await self.post("catalog", label="林同学")
+        self.assertIsNone(result["term"])
+        self.assertEqual(len(result["tables"]), 2)
+        self.assertIn("different terms", result["warnings"][0])
 
     async def test_single_table_and_seat_checks_return_the_whole_term(self):
         result = await self.post("catalog", label="陈同学", profileId="general")
@@ -212,6 +222,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", action="inquiry", account="", semesterId="")
         with patch.object(Registrar, "enrollments") as lookup:
             result = await self.post("catalog", label="陈同学", profileId="general")
+            self.assertEqual(result["term"], TERM)
             self.assertEqual(result["counts"], {})
             self.assertEqual(result["warnings"], [])
             lookup.assert_not_awaited()
@@ -220,7 +231,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post(
             "config", action="account", label="Seats", tables=[], JSESSIONID="expired", SERVERNAME="node"
         )
-        await self.post("config", action="inquiry", account="Seats", semesterId="demo-term")
+        await self.post("config", action="inquiry", account="Seats", **TERM)
         result = await self.post("catalog", label="陈同学", profileId="general")
         self.assertEqual(result["tables"]["general"][0]["teacher"], "沈清")
         self.assertEqual(result["counts"], {})

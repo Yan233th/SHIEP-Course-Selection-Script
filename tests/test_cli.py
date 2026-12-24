@@ -83,5 +83,6 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         path.write_text(tomli_w.dumps(sample_config(config["EAMS_ORIGIN"])))
         output = await cli(directory, "--inquire", "2\nprofileId=major\nn\nq\n")
         self.assertIn("Fetching courses for 陈同学", output)
+        self.assertIn(f"semester ID: {TERM['semesterId']}", output)
         self.assertIn("Table: major", output)
         self.assertNotIn("Table: general", output)

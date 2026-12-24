@@ -48,6 +48,35 @@ def parse_profiles(text):
     return [{"profileId": pid, "name": name} for pid, name in parser.profiles.items()]
 
 
+class TermParser(HTMLParser):
+    """Read only the two seat-count parameters from the table's script URL."""
+
+    term = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "script":
+            return
+        attrs = dict(attrs)
+        if attrs.get("id") != "qr_script":
+            return
+        try:
+            params = parse_qs(urlsplit(attrs.get("src") or "").query, keep_blank_values=True)
+            project, = params["projectId"]
+            semester, = params["semesterId"]
+            self.term = {"projectId": identifier(project), "semesterId": identifier(semester)}
+        except (KeyError, ValueError, ConfigError):
+            return
+
+
+def parse_term(text):
+    if "qr_script" not in text:
+        return None
+    parser = TermParser()
+    parser.feed(text)
+    parser.close()
+    return parser.term
+
+
 def fix_nonstandard_json(data_str: str) -> str:
     """
     Normalize JSON-like JS object literals into valid JSON.

@@ -68,6 +68,33 @@ function openEditor(account) {
 }
 
 export function initSettings({task, save, savePlan}) {
+  let autoFilled = false;
+
+  function suggestTerm(term) {
+    const {projectId, semesterId} = inquiry.elements;
+    const use = $('use-term');
+    use.hidden = true;
+    if (autoFilled) {
+      fillInquiry(true);
+      autoFilled = false;
+    }
+    if (!term || (semesterId.value === term.semesterId && projectId.value === term.projectId)) return;
+    function apply() {
+      projectId.value = term.projectId;
+      semesterId.value = term.semesterId;
+      use.hidden = true;
+      notice('inquiry-status', 'Detected from the catalog. Save to use these IDs.');
+    }
+    if (!semesterId.value && (!projectId.value || projectId.value === term.projectId)) {
+      apply();
+      autoFilled = true;
+    } else {
+      use.textContent = 'Use detected project ' + term.projectId + ' and semester ' + term.semesterId;
+      use.onclick = apply;
+      use.hidden = false;
+    }
+  }
+
   function renderAccounts() {
     const {accounts} = state.config;
     $('accounts').replaceChildren(...accounts.map(accountRow));
@@ -188,7 +215,10 @@ export function initSettings({task, save, savePlan}) {
   inquiry.elements.account.onchange = () => {
     inquiry.elements.semesterId.required = !!inquiry.elements.account.value;
   };
-  inquiry.oninput = () => notice('inquiry-status');
+  inquiry.oninput = () => {
+    autoFilled = false;
+    notice('inquiry-status');
+  };
   inquiry.onsubmit = event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(inquiry));
@@ -218,11 +248,15 @@ export function initSettings({task, save, savePlan}) {
   };
 
   return {
-    sync,
-    render(action) {
+    sync, suggestTerm,
+    render(action, serverChanged) {
       if (!action || action === 'network') fillNetwork();
-      if (!action || action === 'inquiry' || action === 'account' || action === 'remove') {
-        fillInquiry(!action || action === 'inquiry');
+      if (serverChanged || action === 'inquiry') {
+        autoFilled = false;
+        $('use-term').hidden = true;
+        fillInquiry(true);
+      } else if (action === 'account' || action === 'remove') {
+        fillInquiry(false);
       }
       if (action !== 'plan' && action !== 'inquiry') {
         checks.clear();

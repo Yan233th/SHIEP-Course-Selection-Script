@@ -6,6 +6,7 @@ from shiep.course_data import (
     filter_courses,
     parse_course_json,
     parse_profiles,
+    parse_term,
     profile_ids,
     seat_counts,
 )
@@ -13,6 +14,18 @@ from shiep.eams import EamsError, Registrar, check_response, retry_after
 
 
 class CourseDataTests(unittest.TestCase):
+    def test_detect_term_without_following_the_script(self):
+        def page(query):
+            return f'<script src="/counts?{query}" id="qr_script"></script>'
+
+        self.assertEqual(
+            parse_term(page("semesterId=38%36&amp;other=x&amp;projectId=2")),
+            {"projectId": "2", "semesterId": "386"},
+        )
+        for html in ("<p>Open</p>", page("semesterId=1"), page("projectId=1&semesterId=bad%20id"),
+                     page("projectId=1&semesterId=2&semesterId=3")):
+            self.assertIsNone(parse_term(html))
+
     def test_table_names_follow_their_links(self):
         index = """
             <h2>Unavailable</h2>

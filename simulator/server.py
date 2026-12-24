@@ -12,7 +12,7 @@ COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
 
 
 ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-student-2"}}
-TERM = {"projectId": "1", "semesterId": "demo-term"}
+TERM = {"projectId": "1", "semesterId": "386"}
 TABLES = {"general": "通识选修", "major": "专业选修"}
 
 
@@ -68,7 +68,8 @@ def make_target(*, randomize=True):
     async def profile(request):
         if request.query.get("electionProfile.id") not in profiles:
             raise web.HTTPNotFound()
-        return web.Response(text="通识选修")
+        script = f'{BASE}!queryStdCount.action?projectId={TERM["projectId"]}&amp;semesterId={TERM["semesterId"]}'
+        return web.Response(text=f'<script id="qr_script" src="{script}"></script>', content_type="text/html")
 
     async def lessons(request):
         courses = profiles.get(request.query.get("profileId"))

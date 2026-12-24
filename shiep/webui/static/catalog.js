@@ -145,7 +145,7 @@ function openIds() {
   $('ids-dialog').showModal();
 }
 
-export function initCatalog({task, savePlan, checkCounts, replaceCounts, discard, review, edited}) {
+export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggestTerm, discard, review, edited}) {
   function sync() {
     const locked = state.busy || running();
     const tables = state.account?.tables ?? [];
@@ -242,6 +242,7 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, discard
         catalog.set(pid, new Map(records.map(course => [course.id, {...course, profileId: pid}])));
       }
       state.catalogs.set(label, catalog);
+      suggestTerm(data.term);
       replaceCounts(data.counts, true);
       notice('catalog-status', data.warnings.join(' · '), 'error');
     });

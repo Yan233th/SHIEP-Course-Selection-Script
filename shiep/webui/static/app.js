@@ -59,7 +59,7 @@ function update(config, {action, label, previous, tables} = {}) {
   $('setup-seats').hidden = $('setup-check').hidden = enabled;
   $('environment').textContent = new URL(config.origin).host;
   $('environment').title = config.origin;
-  settings.render(action);
+  settings.render(action, serverChanged);
   catalog.render();
   sync();
 }
@@ -95,7 +95,7 @@ async function checkCounts() {
 
 const settings = initSettings({task, save, savePlan});
 const catalog = initCatalog({
-  task, savePlan, checkCounts, replaceCounts, edited: sync,
+  task, savePlan, checkCounts, replaceCounts, suggestTerm: settings.suggestTerm, edited: sync,
   discard() {
     state.edits.clear();
     catalog.redraw(false);

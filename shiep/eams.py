@@ -16,7 +16,7 @@ from aiohttp_socks import (
 )
 
 from shiep.config import DEFAULT_PROJECT_ID, eams_origin, inquiry_settings, is_loopback
-from shiep.course_data import course_info, parse_course_json, parse_profiles, profile_ids, seat_counts
+from shiep.course_data import course_info, parse_course_json, parse_profiles, parse_term, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
 
@@ -167,6 +167,7 @@ class Registrar:
         text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
         if not text.strip():
             raise EamsError("rejected", "Could not load the table. No courses submitted")
+        return text
 
     async def select(self, profile, course_id):
         text = await self.request(
@@ -226,6 +227,7 @@ async def catalog(config, user, profiles=None):
     if not profiles:
         raise EamsError("missing", "Add a course table first")
     tables = {}
+    terms = []
     warnings = []
     async with Registrar(config, user) as client:
         await client.enter()
@@ -233,8 +235,11 @@ async def catalog(config, user, profiles=None):
             if i:
                 await asyncio.sleep(ACCOUNT_GAP)
             try:
-                await client.activate(profile)
+                page = await client.activate(profile)
                 tables[profile] = await client.lessons(profile)
+                term = parse_term(page)
+                if term and term not in terms:
+                    terms.append(term)
             except EamsError as exc:
                 if exc.code not in {"closed", "invalid", "rejected"}:
                     raise
@@ -247,8 +252,11 @@ async def catalog(config, user, profiles=None):
                 enrollments = await fetch_enrollments(config, client)
             except EamsError as exc:
                 warnings.append(f"Seat counts unavailable · {exc}")
+    if len(terms) > 1:
+        warnings.append("Tables have different terms. Load one table to detect its semester")
     return {
         "tables": {pid: [course_info(row) for row in rows] for pid, rows in tables.items()},
+        "term": terms[0] if len(terms) == 1 else None,
         "counts": enrollments,
         "warnings": warnings,
     }
