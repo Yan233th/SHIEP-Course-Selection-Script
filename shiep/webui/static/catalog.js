@@ -68,14 +68,14 @@ function exportCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function syncActions() {
+function syncActions(locked) {
   const planned = new Map(profiles().map(table => [table.profileId, new Set(ids(table).flat())]));
   for (const node of $('results').querySelectorAll('.action')) {
     const added = planned.get(node.dataset.profile)?.has(node.dataset.id);
     node.textContent = added ? 'Added' : 'Add';
     node.setAttribute('aria-pressed', String(!!added));
     node.setAttribute('aria-label', (added ? 'Remove from plan, ' : 'Add to plan, ') + node.dataset.description);
-    node.disabled = state.busy || running() || !state.account?.tables.length;
+    node.disabled = locked;
   }
 }
 
@@ -132,7 +132,7 @@ function drawResults(reset = true) {
   $('page').textContent = (page + 1) + ' / ' + pages;
   $('prev').disabled = !page;
   $('next').disabled = page >= pages - 1;
-  syncActions();
+  syncActions(state.busy || running() || !!$('selected').querySelector('.choice-picker'));
 }
 
 function openIds() {
@@ -147,7 +147,8 @@ function openIds() {
 
 export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggestTerm, discard, review, edited}) {
   function sync() {
-    const locked = state.busy || running();
+    const picking = $('selected').querySelector('.choice-picker');
+    const locked = state.busy || running() || !!picking;
     const tables = state.account?.tables ?? [];
     const hasCourses = tables.some(t => ids(t).length);
     $('add-ids').disabled = locked || !tables.length;
@@ -155,14 +156,14 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     const hasCatalog = filteredProfiles().some(t => state.catalogs.get(state.account.label)?.get(t.profileId)?.size);
     $('check').disabled = locked || !(hasCourses || hasCatalog);
     $('review').textContent = running() ? 'View run' : 'Review';
-    $('review').disabled = !running() && (!hasCourses || state.busy);
+    $('review').disabled = !running() && (!hasCourses || locked);
     $('save').disabled = locked || !state.edits.size;
     $('discard').hidden = !state.edits.size;
     $('discard').disabled = locked;
-    $('selected').inert = locked;
-    account.disabled = state.busy || !state.config.accounts.length;
-    profile.disabled = state.busy || !tables.length;
-    syncActions();
+    $('selected').inert = state.busy || running();
+    account.disabled = state.busy || !!picking || !state.config.accounts.length;
+    profile.disabled = state.busy || !!picking || !tables.length;
+    syncActions(locked);
   }
 
   function edit(table, values) {
@@ -174,6 +175,10 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     edited();
   }
 
+  function planSection(table) {
+    return Array.from($('selected').children).find(node => node.dataset.profile === table.profileId);
+  }
+
   function move(table, row, offset, choice = null) {
     const plan = ids(table).slice();
     const items = choice === null ? plan : plan[row].slice();
@@ -182,11 +187,10 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     if (offset !== null) items.splice(index + offset, 0, item);
     if (choice !== null) plan[row] = items.length === 1 ? items[0] : items;
     edit(table, plan);
-    const list = Array.from($('selected').children).find(node => node.dataset.profile === table.profileId);
     const position = Math.min(index + (offset ?? 0), items.length - 1);
-    const entry = list?.querySelectorAll('li')[choice === null ? position : row];
+    const entry = planSection(table)?.querySelectorAll('li')[choice === null ? position : row];
     const head = choice === null || items.length === 1 ? 0 : position + 1;
-    const controls = entry?.querySelectorAll('.item-head')[head]?.querySelectorAll('button');
+    const controls = entry?.querySelectorAll('.item-head')[head]?.querySelectorAll('.buttons button');
     const target = controls?.[offset === null ? 2 : offset < 0 ? 0 : 1];
     (target && !target.disabled ? target : controls?.[2] ?? $('add-ids')).focus();
   }
@@ -202,6 +206,43 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     return head;
   }
 
+  function groupChoices(table, courses) {
+    const plan = ids(table);
+    const list = el('ul', 'choice-picker');
+    const boxes = courses.map(item => {
+      const row = el('li'), label = el('label', 'check'), box = el('input');
+      box.type = 'checkbox';
+      const titles = choicesFor(item).map(c => meta(c.name, c.teacher, 'ID ' + c.id));
+      label.append(box, el('span', '', titles.join(' → ')));
+      row.append(label);
+      list.append(row);
+      return box;
+    });
+    const header = el('div', 'plan-heading');
+    const cancel = button('Cancel', 'Cancel grouping', () => {
+      drawSelected();
+      planSection(table).querySelector('.plan-heading button').focus();
+    });
+    const group = button('Group', 'Group selected choices', () => {
+      const first = boxes.findIndex(box => box.checked);
+      const choices = plan.filter((_, i) => boxes[i].checked).flat();
+      const next = plan.filter((_, i) => !boxes[i].checked);
+      next.splice(first, 0, choices);
+      edit(table, next);
+      planSection(table).querySelectorAll('li')[first].querySelector('.ungroup').focus();
+    });
+    group.disabled = true;
+    list.onchange = () => { group.disabled = boxes.filter(box => box.checked).length < 2; };
+    header.append(el('h3', '', tableName(table)), cancel, group);
+    const hint = el('p', 'note', 'Pick two or more. Try them in plan order.');
+    const section = planSection(table);
+    section.replaceChildren(header, hint, list);
+    for (const other of $('selected').children) other.inert = other !== section;
+    section.onkeydown = event => { if (event.key === 'Escape') cancel.click(); };
+    sync();
+    boxes[0].focus();
+  }
+
   function drawSelected() {
     const courses = state.account ? coursesFor(state.account) : [];
     $('selected').replaceChildren();
@@ -209,17 +250,30 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     for (const table of state.account?.tables ?? []) {
       const plan = ids(table);
       if (!plan.length) continue;
-      const group = el('section'), list = el('ul');
+      const entries = courses.filter(c => c.profileId === table.profileId);
+      const group = el('section'), list = el('ul'), header = el('div', 'plan-heading');
       group.dataset.profile = table.profileId;
-      group.append(el('h3', '', tableName(table)), list);
-      courses.filter(c => c.profileId === table.profileId).forEach((item, i) => {
+      header.append(el('h3', '', tableName(table)));
+      if (plan.length > 1) {
+        header.append(button('Group choices', 'Group choices in ' + tableName(table), () => groupChoices(table, entries)));
+      }
+      group.append(header, list);
+      entries.forEach((item, i) => {
         const row = el('li');
         const options = choicesFor(item);
         if (item.choices) {
           row.className = 'fallback-group';
-          const title = 'Choose one of ' + options.length;
-          row.append(itemHead(title, title + ' in ' + tableName(table), i, plan.length,
-            offset => move(table, i, offset)));
+          const name = 'choices for ' + (options[0].name || options[0].id);
+          const head = itemHead('Choose one of ' + options.length, name, i, plan.length, offset => move(table, i, offset));
+          const split = button('Ungroup', 'Ungroup ' + name, () => {
+            const next = plan.slice();
+            next.splice(i, 1, ...plan[i]);
+            edit(table, next);
+            planSection(table).querySelector('.plan-heading button').focus();
+          });
+          split.classList.add('ungroup');
+          head.lastChild.before(split);
+          row.append(head);
         }
         options.forEach((course, j) => {
           const title = course.name || 'ID ' + course.id;

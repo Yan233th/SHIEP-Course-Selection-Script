@@ -141,7 +141,12 @@ nav a:hover { color: var(--blue); }
 .action[aria-pressed=true] { border-color: transparent; font-weight: 600; }
 .pagination { justify-content: center; padding-top: 20px; }
 aside { align-self: start; scroll-margin-top: 16px; }
-#selected h3 { margin-top: 14px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.plan-heading { display: flex; align-items: center; gap: 12px; min-height: 28px; margin-top: 8px; }
+.plan-heading h3 { margin-right: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
+.plan-heading button, .item-head button.ungroup { width: auto; font-size: 13px; }
+.item-head .ungroup { margin-left: auto; }
+.choice-picker .check { overflow-wrap: anywhere; }
+.choice-picker input { flex: none; }
 #selected li { padding: 9px 0; border-bottom: 1px solid var(--rule); }
 .fallback-group .plan-course { margin-left: 4px; padding: 6px 0 2px 12px; border-left: 2px solid var(--rule); }
 .fallback-group > .item-head strong { font-size: 13px; color: var(--muted); }
