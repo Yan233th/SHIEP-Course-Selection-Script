@@ -27,7 +27,7 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 | Expired login, including a session expiry page returned with HTTP 200 | Stop the account and report its pending courses. Update its cookies before retrying |
 | Conflict or explicit enrollment restriction | Finish that course |
 | Request error | Stop the affected request. A generic error does not establish that the course is unavailable |
-| Timeout after submission or unclear receipt | Mark the result for manual confirmation. Never retry it automatically |
+| Timeout after submission, mixed success and refusal, or unclear receipt | Mark the result for manual confirmation. Never retry it or submit another choice automatically |
 
 A fallback group occupies one queue position. Only its current choice can be submitted. A full course in standard mode, a conflict or a confirmed restriction advances that position to the next choice. Continuous mode waits on a full choice. A successful or already enrolled choice finishes the group. Request errors and uncertain results never advance it.
 

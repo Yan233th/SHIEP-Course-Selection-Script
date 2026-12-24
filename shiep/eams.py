@@ -78,24 +78,38 @@ def selection_receipt(text):
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
     text = unescape(re.sub(r"<[^>]+>", "", text))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
-    if "冲突" in text:
+    if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", text):
+        return "already", "Already enrolled"
+    if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
+        return "selected", "Enrolled"
+
+    # Switching choices can enroll a second course. A question, mixed result
+    # or failed check does not establish that the first choice was refused.
+    unclear = "Result unclear. Check the portal before retrying"
+    if re.search(r"成功|success|是否|[?？]", text, re.I):
+        raise EamsError("unknown", unclear)
+    failed = "Enrollment request failed. Check the portal"
+    detail = re.sub(r"(?:选课|操作)失败", "", text)
+    declined = detail != text
+    if re.search(r"失败|错误|fail|error", detail, re.I):
+        raise EamsError("error", failed)
+    if "冲突" in text and not re.search(r"(?:无|不|没有|不存在)冲突", text):
         raise EamsError("conflict", "Course conflict")
-    if "学分" in text and any(word in text for word in ("限制", "超过", "上限", "已达")):
+    if re.search(r"学分(?:已经?满|已经?达|达到上限|超过|超出)|(?:超过|超出|达到)(?:选课)?学分上限", text) or (
+        declined and re.search(r"学分(?:限制|上限)", text)
+    ):
         raise EamsError("rejected", "Credit limit exceeded")
-    if any(word in text for word in ("已满", "人数已达", "人数已经达到", "人数上限", "容量上限")):
+    if re.search(r"已满|人数已经?达|(?:已达|达到|超过|超出)(?:人数|容量)上限", text) or (
+        declined and re.search(r"(?:人数|容量)上限", text)
+    ):
         raise EamsError("full", "Course full")
     if any(word in text for word in ("不符合选课", "不满足选课", "没有选课资格", "不在选课范围", "先修课未通过")):
         raise EamsError("rejected", "Enrollment declined. Check the course requirements")
     if "选课失败" in text and "选过" in text and "其他教学班" in text:
         raise EamsError("rejected", "Already enrolled in a different section")
-    if any(word in text.lower() for word in ("失败", "错误", "fail", "error")):
-        raise EamsError("error", "Enrollment request failed. Check the portal")
-    # A rejection can mention a previous enrollment in a different section.
-    if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", text):
-        return "already", "Already enrolled"
-    if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
-        return "selected", "Enrolled"
-    raise EamsError("unknown", "Result unclear. Check the portal before retrying")
+    if declined:
+        raise EamsError("error", failed)
+    raise EamsError("unknown", unclear)
 
 
 class Registrar:

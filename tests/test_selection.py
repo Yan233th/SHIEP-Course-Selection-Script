@@ -64,11 +64,35 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     def test_only_explicit_business_rules_count_as_rejections(self):
         for text, code in (
             ("选课失败：不符合选课条件", "rejected"),
+            ("选课失败：学分超过上限", "rejected"),
+            ("选课失败：学分限制", "rejected"),
+            ("选课学分已满", "rejected"),
+            ("选课失败：与其他教学班时间冲突", "conflict"),
             ("选课失败", "error"),
             ("服务器内部错误", "error"),
             ("Error", "error"),
             ("名额已满", "full"),
+            ("选课人数已达到上限", "full"),
+            ("选课失败：教学班人数上限", "full"),
+            ("2学分，选课人数已达到上限", "full"),
+            ("超过容量上限", "full"),
             ("达到上限", "unknown"),
+        ):
+            with self.subTest(text=text), self.assertRaises(EamsError) as caught:
+                selection_receipt(text)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_ambiguous_replies_cannot_trigger_a_second_enrollment(self):
+        for text, code in (
+            ("选课成功，学分已达上限", "unknown"),
+            ("选课成功！本教学班人数已满", "unknown"),
+            ("请确认是否与其他课程冲突", "unknown"),
+            ("未能查询人数上限", "unknown"),
+            ("无法判断名额是否已满", "unknown"),
+            ("没有冲突", "unknown"),
+            ("学分满足要求", "unknown"),
+            ("检查课程冲突时发生错误", "error"),
+            ("获取学分限制失败", "error"),
         ):
             with self.subTest(text=text), self.assertRaises(EamsError) as caught:
                 selection_receipt(text)
