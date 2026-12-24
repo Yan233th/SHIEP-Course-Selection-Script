@@ -4,15 +4,18 @@ import {$, activeChoice, api, capacity, choicesFor, countLabel, coursesFor, cred
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
   queued: 'waiting', stopped: 'waiting', sending: 'sending', retry: 'retry', waiting: 'retry',
-  selected: 'success', already: 'success', unknown: 'unknown',
+  selected: 'success', already: 'success', verified: 'success', unknown: 'unknown',
 };
 const outcomes = {
   full: 'Course full', selected: 'Enrolled', already: 'Already enrolled', expired: 'Session expired', conflict: 'Course conflict',
   unavailable: 'Registrar unavailable', limited: 'Rate limited', unknown: 'Unconfirmed', closed: 'Enrollment closed',
   rejected: 'Declined', error: 'Request failed', network: 'Connection failed', tls: 'TLS connection failed', proxy: 'Proxy connection failed',
 };
+const rehearsalOutcomes = {...outcomes, verified: 'Verified', full: 'Simulated full course', conflict: 'Simulated conflict'};
+const outcome = code => (state.run?.rehearsal ? rehearsalOutcomes : outcomes)[code];
 const tone = status => tones[status] ?? 'failed';
-const receiptTone = code => ['closed', 'limited', 'unavailable', 'network', 'error'].includes(code) ? 'retry' : tone(code);
+const receiptTone = code => ['closed', 'limited', 'unavailable', 'network', 'error'].includes(code)
+  || (state.run?.rehearsal && ['full', 'conflict'].includes(code)) ? 'retry' : tone(code);
 const selected = new Set();
 const cells = new WeakMap();
 const summaries = [];
@@ -58,7 +61,7 @@ function runResult(item) {
     while (start > 0 && receipts[start - 1] === code && choiceNumber(item, offset + start) === choice) start--;
     const range = start + 1 === end ? offset + end : (offset + start + 1) + '–' + (offset + end);
     const latest = current && end === receipts.length;
-    result.append(detailLine(latest ? item.message : outcomes[code] ?? 'Failed',
+    result.append(detailLine(latest ? item.message : outcome(code) ?? 'Failed',
       meta(choice, '#' + range), latest ? 'current' : 'note'));
     end = start;
   }
@@ -82,12 +85,16 @@ function renderDetail(panel, item) {
   panel.replaceChildren(title);
   if (info || current.no) panel.append(detailLine(info, current.no && 'Course no. ' + current.no));
   if (item.choices) {
+    const missing = item.choices.some(choice => choice.missing);
     item.choices.forEach((choice, index) => {
       const result = item.previous?.[index]?.[1];
-      const status = !item.status ? capacity(choice).text : choice === current ? outcomes[item.status] ?? 'Current'
-        : result ? outcomes[result] : 'Not submitted';
+      let status;
+      if (!item.status) status = capacity(choice).text;
+      else if (missing) status = choice.missing ? 'Not listed' : 'Found';
+      else if (choice === current) status = outcome(item.status) ?? 'Current';
+      else status = result ? outcome(result) : state.run.rehearsal ? 'Not tried' : 'Not submitted';
       panel.append(detailLine((index + 1) + '. ' + meta(choice.name, choice.teacher, choice.id),
-        status, choice === current ? 'current' : 'note'));
+        status, (missing ? choice.missing : choice === current) ? 'current' : 'note'));
     });
   }
   panel.append(detailResult(item), context);
@@ -136,10 +143,10 @@ function closeDetail(nextFocus = null) {
   if (panel && !panel.parentElement.contains(nextFocus)) panel.hidePopover();
 }
 
-function paint(item) {
+function paint(item, detailsChanged = false) {
   const {cell, strip, panel, dots, position} = cells.get(item);
   const course = activeChoice(item);
-  if (strip.dataset.id !== course.id) {
+  if (detailsChanged || strip.dataset.id !== course.id) {
     strip.dataset.id = course.id;
     strip.firstChild.textContent = course.name || 'ID ' + course.id;
     strip.lastChild.textContent = course.teacher ?? '';
@@ -149,7 +156,7 @@ function paint(item) {
   const result = item.status ? meta(item.message, attemptCount(item)) : capacity(course).text;
   strip.setAttribute('aria-label', meta(course.name || 'Course ID ' + course.id, course.teacher, position?.textContent, result));
   if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
-    if (position) renderDetail(panel, item);
+    if (position || detailsChanged) renderDetail(panel, item);
     else panel.querySelector('.detail-result').replaceWith(detailResult(item));
   }
   if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
@@ -159,7 +166,7 @@ function paint(item) {
   item.receipts.forEach((code, i) => {
     const dot = el('i');
     dot.dataset.tone = receiptTone(code);
-    dot.title = meta(choiceNumber(item, offset + i + 1), 'Attempt ' + (offset + i + 1), outcomes[code] ?? 'Failed');
+    dot.title = meta(choiceNumber(item, offset + i + 1), 'Attempt ' + (offset + i + 1), outcome(code) ?? 'Failed');
     dots.append(dot);
   });
 }
@@ -167,7 +174,7 @@ function paint(item) {
 function updateCourse(patch, index) {
   const course = state.run.courses[index];
   Object.assign(course, patch);
-  paint(course);
+  paint(course, 'name' in patch || 'choices' in patch);
 }
 
 function groupBy(items, field) {
@@ -237,10 +244,15 @@ function chosen() {
   return plans.filter(c => selected.has(c.label));
 }
 
+function runOptions() {
+  const labels = [...new Set(chosen().map(c => c.label))];
+  return {labels, endless: $('endless').checked, previous: state.run?.id ?? null};
+}
+
 function sync() {
   const disabled = planLocked() || !chosen().length;
   $('start').disabled = disabled || !state.connected || !$('missing').hidden;
-  $('submit-run').disabled = $('start').disabled;
+  $('rehearse').disabled = $('submit-run').disabled = $('start').disabled;
   $('check-all').disabled = disabled;
   $('run-options').inert = $('preview').inert = state.busy;
   $('last-run').hidden = !state.run;
@@ -306,10 +318,10 @@ function report(items, node) {
     else if (item.status === 'stopped') totals.stopped++;
     else if (item.status === 'unknown') totals.unknown++;
     else if (tone(item.status) === 'success') totals.success++;
-    else if (!item.attempts) totals.skipped++;
+    else if (!item.attempts && !state.run.rehearsal) totals.skipped++;
     else totals.failed++;
   }
-  const text = meta(totals.success + ' of ' + items.length + ' enrolled',
+  const text = meta(totals.success + ' of ' + items.length + (state.run.rehearsal ? ' verified' : ' enrolled'),
     totals.pending ? totals.pending + ' pending' : '', totals.failed ? totals.failed + ' failed' : '',
     totals.skipped ? totals.skipped + ' not submitted' : '',
     totals.unknown ? totals.unknown + ' unconfirmed' : '', totals.stopped ? totals.stopped + ' stopped' : '');
@@ -329,12 +341,13 @@ function summary() {
 function showLog() {
   const log = $('log');
   const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.textContent = state.run?.log.join('\n') || 'Waiting for enrollment results…';
+  log.textContent = state.run?.log.join('\n') || (state.run?.rehearsal ? 'Checking access…' : 'Waiting for enrollment results…');
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
 function updateLegend() {
   const live = running();
+  const {rehearsal} = state.run;
   const visible = new Set();
   if (!live) {
     for (const item of state.run.courses) {
@@ -345,7 +358,11 @@ function updateLegend() {
   for (const node of document.querySelectorAll('.legend span')) {
     node.hidden = !live && !visible.has(node.dataset.tone);
     if (node.dataset.tone === 'waiting') node.textContent = live ? 'Queued' : 'Stopped';
-    if (node.dataset.tone === 'retry') node.textContent = live ? 'Retrying' : 'Retryable';
+    if (node.dataset.tone === 'retry') node.textContent = live ? 'Retrying' : rehearsal ? 'Retried' : 'Retryable';
+    if (node.dataset.tone === 'sending') node.textContent = rehearsal ? 'Rehearsing' : 'Submitting';
+    if (node.dataset.tone === 'success') node.textContent = rehearsal ? 'Verified' : 'Enrolled';
+    if (node.dataset.tone === 'failed') node.textContent = rehearsal ? 'Check failed' : 'Failed';
+    if (node.dataset.tone === 'unknown' && rehearsal) node.hidden = true;
   }
 }
 
@@ -356,11 +373,17 @@ function showLive() {
   preview = false;
   $('prepare').hidden = true;
   $('live').hidden = false;
-  $('run-state').textContent = states[run.state];
+  $('run-state').textContent = meta(run.rehearsal ? 'Rehearsal' : '', states[run.state]);
+  $('stop').textContent = run.rehearsal ? 'Stop rehearsal' : 'Stop run';
+  $('new-run').textContent = run.rehearsal ? 'Review plan' : 'New run';
+  $('last-run').textContent = run.rehearsal ? 'Last rehearsal' : 'Last run';
+  $('attempts-label').textContent = run.rehearsal ? 'Simulated attempts' : 'Show attempts';
   updateLegend();
-  $('run-time').textContent = meta(run.origin !== state.config?.origin ? run.origin : '', run.endless ? 'Keep trying' : 'Standard run',
+  const mode = run.rehearsal ? 'No courses submitted' : run.endless ? 'Keep trying' : 'Standard run';
+  $('run-time').textContent = meta(run.origin !== state.config?.origin ? run.origin : '', mode,
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ''));
-  notice('run-message', run.state === 'error' ? 'Run failed. Check the university portal.' : '', 'error');
+  const failure = run.rehearsal ? 'Rehearsal interrupted. No courses submitted.' : 'Run failed. Check the university portal.';
+  notice('run-message', run.state === 'error' ? failure : '', 'error');
   summary();
   sync();
 }
@@ -409,6 +432,17 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
     showCheck();
     notice('check-status');
   });
+  $('rehearse').onclick = () => {
+    if (state.run && !state.run.rehearsal &&
+        !confirm('Replace the last run on this board with a rehearsal? No courses will be submitted.')) return;
+    const data = runOptions();
+    const edits = [...state.edits.values()].filter(edit => selected.has(edit.label));
+    if (edits.length) data.edits = edits;
+    task('check-status', 'Checking access…', async () => {
+      await api('rehearsals', data);
+      notice('check-status');
+    });
+  };
   $('start').onclick = () => {
     const courses = chosen();
     $('confirm-title').textContent = meta(new URL(state.config.origin).host, countLabel(courses.length, 'course'));
@@ -425,8 +459,7 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   $('confirm-form').onsubmit = event => {
     event.preventDefault();
     if ($('submit-run').disabled || !$('confirm-run').open) return;
-    const labels = [...new Set(chosen().map(c => c.label))];
-    const data = {labels, endless: $('endless').checked, previous: state.run?.id ?? null};
+    const data = runOptions();
     task('confirm-status', 'Submitting…', async () => {
       if (state.edits.size) await savePlan();
       await api('runs', data);
@@ -459,12 +492,15 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
         const wasRunning = running();
         state.connected = true;
         notice('connection');
+        // Static assets can update before a running server restarts.
+        $('rehearse').hidden = !data.canRehearse;
         if (data.run && old?.id === data.run.id) {
           // Keep each course and its button in place across snapshots of the same run.
           data.run.courses.forEach(updateCourse);
           data.run.courses = old.courses;
-        } else if (data.run) buildBoard($('tasks'), data.run.courses, true);
+        }
         state.run = data.run;
+        if (state.run && old?.id !== state.run.id) buildBoard($('tasks'), state.run.courses, true);
         logLimit = data.logLimit;
         if (state.run && (running() || !preview || old?.id !== state.run.id)) {
           if ($('confirm-run').open) $('confirm-run').close();
@@ -486,7 +522,7 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   return {
     sync, connect, showPreview, closeDetail,
     refreshCounts() {
-      if (preview) plans.forEach(paint);
+      if (preview) plans.forEach(item => paint(item));
     },
     visit() {
       if (running() || (state.run && !preview)) showLive();

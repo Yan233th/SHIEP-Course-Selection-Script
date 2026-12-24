@@ -108,7 +108,7 @@ const board = initBoard({
       return;
     }
     sync();
-    if (ended && hasInquiry()) {
+    if (ended && !state.run?.rehearsal && hasInquiry()) {
       for (const course of state.run?.courses ?? []) {
         if (course.attempts) for (const choice of choicesFor(course)) delete state.counts[choice.id];
       }

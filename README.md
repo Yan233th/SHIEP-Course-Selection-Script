@@ -19,7 +19,7 @@ The server binds to `127.0.0.1`. For an SSH session, forward the port from your 
 1. **Settings** — Choose **Add account**, paste your cookies or switch to **Manual**, then enter an account name. Click **Fetch** to find course tables. Save the account and use **Verify** or **Verify all**. After loading courses, choose an account under **Inquiry** and review the detected IDs to enable seat counts for everyone.
 2. **Catalog** — Choose an account and one or all tables. Click **Load courses**. Expand a course for its ID, number, category and enrollment. Search by title, instructor, number, ID or category, or use a field such as `no=GE101`, `credits=2` or `id=g1`. Check **Seats available** to hide full courses and those with unknown seat counts. **Expand all**, **Collapse all** and **Export CSV** apply to all matching courses across pages.
 3. **Course plan** — Add from the catalog or paste IDs separated by spaces or commas with **Add by ID**. Use the arrows to order courses within a table. To enroll in at most one of several courses, click **Group choices**, select the alternatives and click **Group**. You can reorder the group or its choices. **Ungroup** restores independent courses. **Save plan** writes all changed tables across accounts. **Review** preselects the current account and includes all its nonempty tables.
-4. **Enrollment** — Review the checked accounts and use **Check seats** for a fresh count. An unknown count is distinct from a full course. **Start run** opens a final confirmation. If there are pending edits, **Save and submit** saves all of them and runs only the checked accounts.
+4. **Enrollment** — Review the checked accounts. Use **Check seats** for a fresh count or **Rehearse** to check access and course IDs. **Start run** opens a final confirmation. If there are pending edits, **Save and submit** saves all of them and runs only the checked accounts.
 5. The board groups courses by account and table. Borders show status. Dots record attempts. Click a course for details or expand **Run log**. Reloading or closing the tab leaves the job running. Reopen the UI to see the latest run or stop it. Stopping waits for outstanding submissions and leaves confirmed courses in place.
 
 Each run starts from the first choice in every group. Earlier results do not block submissions. If you run the same plan again, check your enrollments first to avoid taking another course from the same group.
@@ -27,6 +27,12 @@ Each run starts from the first choice in every group. Earlier results do not blo
 A service restart clears the run board and cached course titles. Saved plans remain in `config.toml`. Query the catalog again to match saved IDs to titles.
 
 See [UI_DESIGN.md](UI_DESIGN.md) for layout, interaction and visual feedback.
+
+### Rehearse a plan
+
+Click **Rehearse** to check the selected accounts against the configured registrar, including unsaved plan edits. Each account opens its own session and reads the tables and course lists for its plan. **Verified** means the account could access the table and every course ID in that entry was listed, including fallback choices. Open a failed entry to see what needs attention.
+
+The scheduler then uses random local replies to exercise retries and fallbacks. A rehearsal never submits courses or saves the draft. It cannot predict eligibility, seat availability or whether a submission will succeed. Choose **Review plan** to return. Starting a real run still requires **Start run** and confirmation.
 
 ## Configuration
 

@@ -313,6 +313,76 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(counts["g1"]["enrolled"], 35)
         self.assertEqual(counts["g2"]["enrolled"], 22)
 
+    async def test_rehearsal_checks_a_draft_without_saving_or_submitting_it(self):
+        label = "陈同学"
+        edit = {"label": label, "profileId": "general", "course_ids": ["g1"]}
+        before = await self.post("config", action="plan", edits=[edit])
+        draft = {**edit, "course_ids": [["g2", "g3"], "m1"]}
+        counts = await self.post("check")
+        with (
+            patch.object(Registrar, "select") as submit,
+            patch("shiep.rehearsal.random", side_effect=[0.1, 0.9]),
+        ):
+            result = await self.post("rehearsals", status=201, labels=[label], edits=[draft])
+            async with self.client.get("/api/events") as events:
+                run = (await self.event(events, "finished"))["run"]
+            submit.assert_not_awaited()
+        self.assertTrue(run["rehearsal"])
+        self.assertEqual(run["id"], result["id"])
+        group, missing = run["courses"]
+        self.assertEqual((group["id"], group["status"]), ("g3", "verified"))
+        self.assertEqual([c["teacher"] for c in group["choices"]], ["周遥", "陆川"])
+        self.assertEqual(group["previous"], [[1, "conflict"]])
+        self.assertEqual((missing["status"], missing["attempts"]), ("invalid", 0))
+        self.assertTrue(missing["missing"])
+        self.assertEqual(await self.post("check"), counts)
+        self.assertEqual(await (await self.client.get("/api/config")).json(), before)
+        await self.post("runs", status=409, labels=[label])
+        await self.post("runs", status=201, labels=[label], previous=run["id"])
+        async with self.client.get("/api/events") as events:
+            live = (await self.event(events, "finished"))["run"]
+        self.assertFalse(live["rehearsal"])
+        course, = live["courses"]
+        self.assertEqual((course["id"], course["status"]), ("g1", "selected"))
+
+    async def test_rehearsal_request_cannot_be_mistaken_for_a_submission(self):
+        label = "林同学"
+        edit = {"label": label, "profileId": "general", "course_ids": ["g1"]}
+        await self.post("config", action="plan", edits=[edit])
+        with patch.object(Registrar, "request") as request:
+            await self.post("runs", status=400, labels=[label], rehearsal=True)
+            await self.post("runs", status=400, labels=[label], edits=[edit])
+            await self.post("rehearsals", status=409, labels=[label], revision="stale")
+            await self.post("rehearsals", status=400, labels=[label], edits=[{**edit, "course_ids": [[]]}])
+            request.assert_not_awaited()
+        async with self.client.get("/api/events") as events:
+            self.assertIsNone((await self.event(events))["run"])
+
+    async def test_stop_a_rehearsal_during_activation(self):
+        label = "林同学"
+        edit = {"label": label, "profileId": "major", "course_ids": ["m1"]}
+        active, release = asyncio.Event(), asyncio.Event()
+
+        async def activate(client, profile):
+            active.set()
+            await release.wait()
+
+        with patch.object(Registrar, "activate", activate), patch.object(Registrar, "lessons") as lessons:
+            result = await self.post("rehearsals", status=201, labels=[label], edits=[edit])
+            try:
+                async with asyncio.timeout(2):
+                    await active.wait()
+                await self.post("runs", status=409, labels=[label], previous=result["id"])
+                await self.post(f"runs/{result['id']}/stop")
+            finally:
+                release.set()
+            async with self.client.get("/api/events") as events:
+                stopped = (await self.event(events, "stopped"))["run"]
+            lessons.assert_not_awaited()
+        self.assertTrue(stopped["rehearsal"])
+        course, = stopped["courses"]
+        self.assertEqual((course["status"], course["attempts"]), ("stopped", 0))
+
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
         await self.post("catalog", label="林同学")
         await self.post(

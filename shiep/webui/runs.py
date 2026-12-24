@@ -9,6 +9,7 @@ from uuid import uuid4
 from aiohttp import web
 
 from shiep.config import eams_origin, field, require
+from shiep.rehearsal import Rehearsal
 from shiep.selection import Selection
 from shiep.webui.settings import get_user
 
@@ -17,6 +18,10 @@ LOG_LIMIT = 160
 
 def timestamp():
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def course_details(choices):
+    return choices[0] if len(choices) == 1 else {"choices": choices}
 
 
 def progress(item):
@@ -40,7 +45,7 @@ class Runs:
     def busy(self):
         return self.worker is not None and not self.worker.done()
 
-    def start(self, config, data, title_for):
+    def start(self, config, data, title_for, *, rehearsal):
         if self.busy:
             raise web.HTTPConflict(text="A run is already in progress")
         if data.get("previous") != (self.current and self.current["id"]):
@@ -51,7 +56,8 @@ class Runs:
         labels = [field(label) for label in labels]
         require(len(set(labels)) == len(labels), "Select each account only once")
         users = [get_user(config, label) for label in labels]
-        job = Selection(config, users, endless=endless)
+        job_type = Rehearsal if rehearsal else Selection
+        job = job_type(config, users, endless=endless)
         courses = []
         for user, plan in job.plans:
             require(plan, "A selected account has no planned courses")
@@ -67,7 +73,7 @@ class Runs:
                         "label": item.label,
                         "profileId": item.profile,
                         "table": profiles[item.profile],
-                        **(choices[0] if len(choices) == 1 else {"choices": choices}),
+                        **course_details(choices),
                         **progress(item),
                     }
                 )
@@ -76,6 +82,7 @@ class Runs:
             "origin": eams_origin(config),
             "state": "running",
             "started": timestamp(),
+            "rehearsal": rehearsal,
             "endless": endless,
             "courses": courses,
             "log": [],
@@ -93,6 +100,8 @@ class Runs:
             index = indices[id(item)]
             course = run["courses"][index]
             patch = progress(item)
+            if item.lessons and not item.attempts:
+                patch.update(course_details(item.lessons))
             course.update(patch)
             line = None
             if item.status != "sending":
@@ -143,7 +152,7 @@ class Runs:
                 if payload is None:
                     while not queue.empty():
                         queue.get_nowait()
-                    payload = {"run": self.current, "logLimit": LOG_LIMIT}
+                    payload = {"run": self.current, "logLimit": LOG_LIMIT, "canRehearse": True}
                 encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 await response.write(f"data: {encoded}\n\n".encode())
                 payload = await queue.get()

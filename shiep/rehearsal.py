@@ -2,6 +2,7 @@
 
 from random import random
 
+from shiep.course_data import course_info
 from shiep.eams import EamsError, Registrar
 from shiep.selection import Selection
 
@@ -20,9 +21,13 @@ class Rehearsal(Selection):
         await client.activate(profile)
         if self.stop.is_set():
             return
-        available = {str(row["id"]) for row in await client.lessons(profile)}
+        available = {str(row["id"]): row for row in await client.lessons(profile)}
         for item in items:
-            missing = [cid for cid in item.choices if cid not in available]
+            item.lessons = [
+                course_info(available[cid]) if cid in available else {**course_info({"id": cid}), "missing": True}
+                for cid in item.choices
+            ]
+            missing = [lesson["id"] for lesson in item.lessons if lesson.get("missing")]
             if missing:
                 self.update(item, "invalid", "Not listed in this table: " + ", ".join(missing))
             else:

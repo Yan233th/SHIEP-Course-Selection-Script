@@ -10,7 +10,7 @@ from shiep.config import ConfigError, field, lesson_ids, require
 from shiep.course_data import profile_ids
 from shiep.eams import EamsError, Registrar, catalog, fetch_enrollments, validate_account
 from shiep.webui.runs import Runs
-from shiep.webui.settings import Settings, StaleConfig, account_cookies, get_user
+from shiep.webui.settings import Settings, StaleConfig, account_cookies, apply_edit, get_user
 
 STATIC = Path(__file__).with_name("static")
 
@@ -156,7 +156,12 @@ class Interface:
         data = await body(request)
         self.require_idle()
         config, _ = self.read(field(data.get("revision")))
-        run_id = self.runs.start(config, data, self.title)
+        rehearsal = request.match_info["kind"] == "rehearsals"
+        if rehearsal and "edits" in data:
+            # Only change this request's copy. A rehearsal never saves a draft.
+            apply_edit(config, {"action": "plan", "edits": data.pop("edits")})
+        require(data.keys() <= {"revision", "labels", "endless", "previous"}, "Invalid run options")
+        run_id = self.runs.start(config, data, self.title, rehearsal=rehearsal)
         return web.json_response({"id": run_id}, status=201)
 
     async def stop(self, request):
@@ -185,7 +190,7 @@ def make_app(path=Path("config.toml")):
             web.get("/api/config", ui.config),
             web.post("/api/config", ui.save),
             web.post("/api/{action:tables|catalog|check|validate}", ui.query),
-            web.post("/api/runs", ui.start),
+            web.post("/api/{kind:runs|rehearsals}", ui.start),
             web.post("/api/runs/{id}/stop", ui.stop),
             web.get("/api/events", ui.runs.events),
         ]

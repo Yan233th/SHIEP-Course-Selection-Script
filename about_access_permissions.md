@@ -40,7 +40,7 @@ A timeout can occur after the registrar has accepted a request. Retrying may the
 
 ## Web lifecycle
 
-The browser sends a configuration revision, selected account labels and the chosen mode. The server reads a fresh plan and rejects stale revisions or duplicate starts. One job runs at a time. Stop targets a specific run ID. It interrupts waits and allows in-flight submissions to return.
+The browser sends a configuration revision, selected account labels and the chosen mode. The server reads a fresh plan and rejects stale revisions or duplicate starts. The local `/api/rehearsals` endpoint applies draft plan edits in memory. Only `/api/runs` starts a live selection. One job runs at a time. Stop targets a specific run ID. It interrupts waits and allows in-flight submissions to return.
 
 The browser subscribes to server-sent events. A new connection receives a snapshot, then changes to individual courses. The service retains the last run, up to 160 log lines and the latest 24 receipts per course, with the total attempt count. Slow connections receive a fresh snapshot when the pending event queue fills. Closing a browser tab does not cancel a job.
 

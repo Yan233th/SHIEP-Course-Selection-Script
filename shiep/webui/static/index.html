@@ -83,12 +83,15 @@
   <main id="run-page" aria-label="Enrollment" hidden>
     <section id="prepare" aria-labelledby="prepare-title">
       <div class="run-bar">
-        <h2 id="prepare-title">Review plan</h2>
-        <span class="note" id="plan-count"></span>
+        <div class="plan-summary">
+          <h2 id="prepare-title">Review plan</h2>
+          <span class="note" id="plan-count"></span>
+        </div>
+        <button class="link" id="last-run" hidden>Last run</button>
         <div class="buttons push">
-          <button class="link" id="last-run" hidden>Last run</button>
           <button id="check-all">Check seats</button>
           <a href="#settings" id="setup-check" hidden>Set up seat counts</a>
+          <button id="rehearse" title="Check access and course IDs without saving or submitting your plan" hidden disabled>Rehearse</button>
           <button class="primary" id="start">Start run</button>
         </div>
       </div>
@@ -113,7 +116,7 @@
         <h2 id="run-state" role="status"></h2>
         <span class="note" id="progress" role="status"></span>
         <div class="buttons push">
-          <label class="check" title="Each dot shows the outcome of one attempt."><input id="show-attempts" type="checkbox" checked>Show attempts</label>
+          <label class="check" title="Each dot shows the outcome of one attempt."><input id="show-attempts" type="checkbox" checked><span id="attempts-label">Show attempts</span></label>
           <button id="stop" class="danger">Stop run</button>
           <button id="new-run">New run</button>
         </div>

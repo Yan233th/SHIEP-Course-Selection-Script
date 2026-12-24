@@ -55,6 +55,8 @@ Reserve modal dialogs for editing and confirmation. A click outside cancels an u
 
 In the submission dialog, name the destination, list the selected accounts and counts, and focus **Cancel** first. A click outside cancels the confirmation. Once a save or submission starts, disable cancellation until the server replies.
 
+Place **Rehearse** beside **Start run** as a separate secondary action. Keep the rehearsal label and **No courses submitted** visible through completion and reload. Green means all IDs in the entry were found. Reserve red for real check failures. Label simulated attempts in the details and keep the latest seat counts intact.
+
 ## Corners
 
 Keep horizontal and vertical radii **1:1** at every size. [style.css](shiep/webui/static/style.css) uses `corner-shape: superellipse(1.5)` to blend the curve into each straight edge. Browsers without that property retain ordinary rounded corners.

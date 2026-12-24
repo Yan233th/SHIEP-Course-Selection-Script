@@ -34,6 +34,7 @@ class Course:
     penalty: float = 1
     full_attempts: int = 0
     errors: int = 0
+    lessons: list[dict] | None = None
 
     @property
     def course_id(self):

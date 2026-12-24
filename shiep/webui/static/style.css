@@ -202,6 +202,7 @@ dialog form > .buttons:last-child { margin-top: 24px; }
 
 #run-page { margin-top: 20px; }
 .run-bar { border-bottom: 1px solid var(--rule); min-height: 48px; padding-bottom: 12px; }
+.plan-summary { display: flex; flex: 1 0 9rem; align-items: center; flex-wrap: wrap; gap: 2px 12px; }
 .run-meta, #run-options { margin: 14px 0 22px; }
 .legend { margin-left: auto; gap: 6px 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -339,6 +340,8 @@ dialog form > .buttons:last-child { margin-top: 24px; }
   #tables > div { grid-template-columns: 1fr 1fr auto; }
   #tables input { padding-inline: 8px; }
   #run-page .buttons { gap: 8px; }
+  .run-bar button:not(.link) { padding-inline: 8px; }
+  #setup-check { flex: 1; }
   .legend { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
   button { padding-inline: 10px; }
 }
