@@ -28,7 +28,7 @@ export const splitIds = text => [...new Set(text.trim().split(/[\s,，]+/).filte
 
 export const state = {
   config: null, account: null,
-  catalogs: new Map(), counts: new Map(), edits: new Map(),
+  catalogs: new Map(), counts: {}, edits: new Map(),
   run: null, connected: false, busy: false,
 };
 
@@ -47,7 +47,7 @@ export function coursesFor(account) {
 }
 
 export function capacity(course) {
-  const {enrolled = null, limit = null} = state.counts.get(course.id) ?? {};
+  const {enrolled = null, limit = null} = state.counts[course.id] ?? {};
   const left = enrolled == null || limit == null ? null : Math.max(0, limit - enrolled);
   const count = enrolled == null ? (limit == null ? '' : 'Capacity ' + limit)
     : enrolled + (limit == null ? '' : ' of ' + limit) + ' enrolled';
@@ -68,10 +68,4 @@ export async function api(path, data) {
     throw new Error(response.status === 500 ? 'Server error. Check the terminal.' : message || 'Request failed');
   }
   return response.json();
-}
-
-export async function checkCounts(courses) {
-  const ids = [...new Set(courses.map(row => row.id))];
-  const data = await api('check', {ids});
-  for (const [id, values] of Object.entries(data)) state.counts.set(id, values);
 }

@@ -1,4 +1,4 @@
-import {$, api, capacity, checkCounts, countLabel, coursesFor, creditLabel, el, meta, notice, running, state} from './common.js';
+import {$, api, capacity, countLabel, coursesFor, creditLabel, el, meta, notice, running, state} from './common.js';
 
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
@@ -353,7 +353,7 @@ function showCheck() {
   $('availability').open = true;
 }
 
-export function initBoard({task, savePlan, changed, refreshCounts}) {
+export function initBoard({task, savePlan, changed, checkCounts}) {
   $('run-page').addEventListener('focusin', event => closeDetail(event.target));
   $('all-accounts').onchange = event => {
     selected.clear();
@@ -370,11 +370,8 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
   $('run-output').ontoggle = () => { if ($('run-output').open) showLog(); };
   $('check-all').onclick = () => task('check-status', 'Checking seats…', async () => {
     $('availability').hidden = true;
-    const courses = chosen();
-    await checkCounts(courses);
-    plans.forEach(paint);
+    await checkCounts();
     showCheck();
-    refreshCounts();
     notice('check-status');
   });
   $('start').onclick = () => {
@@ -455,6 +452,9 @@ export function initBoard({task, savePlan, changed, refreshCounts}) {
 
   return {
     sync, connect, showPreview, closeDetail,
+    refreshCounts() {
+      if (preview) plans.forEach(paint);
+    },
     visit() {
       if (running() || (state.run && !preview)) showLive();
       else showPreview(preview && plans.length ? new Set(selected) : null);

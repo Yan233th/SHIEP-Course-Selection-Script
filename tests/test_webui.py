@@ -157,14 +157,27 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def test_query_and_partial_failure(self):
         result = await self.post("catalog", label="林同学")
         self.assertEqual([len(rows) for rows in result["tables"].values()], [6, 3])
-        self.assertIsNone(result["tables"]["major"][2]["limit"])
-        self.assertEqual(result["tables"]["general"][1]["enrolled"], 22)
+        self.assertIsNone(result["counts"]["m3"]["limit"])
+        self.assertEqual(result["counts"]["g2"]["enrolled"], 22)
         await self.post("catalog", status=400, label="林同学", profileId="wrong")
         await self.post("config", action="inquiry", account="林同学", semesterId="wrong")
         result = await self.post("catalog", label="林同学", profileId="general")
         self.assertEqual(len(result["tables"]["general"]), 6)
         self.assertTrue(result["warnings"])
-        self.assertIsNone(result["tables"]["general"][0]["enrolled"])
+        self.assertEqual(result["counts"], {})
+
+    async def test_single_table_and_seat_checks_return_the_whole_term(self):
+        result = await self.post("catalog", label="陈同学", profileId="general")
+        self.assertEqual(list(result["tables"]), ["general"])
+        self.assertNotIn("enrolled", result["tables"]["general"][0])
+        self.assertEqual(result["counts"]["m1"], {"enrolled": 55, "limit": 60})
+        self.assertEqual(await self.post("check"), result["counts"])
+        await self.post("config", action="inquiry", account="", semesterId="")
+        with patch.object(Registrar, "enrollments") as lookup:
+            result = await self.post("catalog", label="陈同学", profileId="general")
+            self.assertEqual(result["counts"], {})
+            self.assertEqual(result["warnings"], [])
+            lookup.assert_not_awaited()
 
     async def test_catalog_and_check_use_only_the_configured_account_for_counts(self):
         await self.post(
@@ -173,9 +186,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", action="inquiry", account="Seats", semesterId="demo-term")
         result = await self.post("catalog", label="陈同学", profileId="general")
         self.assertEqual(result["tables"]["general"][0]["teacher"], "沈清")
-        self.assertIsNone(result["tables"]["general"][0]["enrolled"])
+        self.assertEqual(result["counts"], {})
         self.assertIn("Session expired", result["warnings"][0])
-        error = await self.post("check", status=502, label="陈同学", ids=["g1"])
+        error = await self.post("check", status=502)
         self.assertIn("Session expired", error)
 
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
@@ -307,7 +320,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Registrar, "request", record):
             await self.post("catalog", status=400, label="Seats")
             result = await self.post("catalog", label="陈同学")
-            self.assertEqual(result["tables"]["general"][0]["enrolled"], 34)
+            self.assertEqual(result["counts"]["g1"]["enrolled"], 34)
             self.assertEqual(calls, [
                 ("陈同学", ".action"),
                 ("陈同学", "!defaultPage.action"), ("陈同学", "!data.action"),
@@ -315,7 +328,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 ("Seats", "!queryStdCount.action"),
             ])
             calls.clear()
-            await self.post("check", ids=["g1", "m1"])
+            await self.post("check")
             self.assertEqual(calls, [("Seats", "!queryStdCount.action")])
             calls.clear()
             await self.post("validate")

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock
 
-from course_data import course_info, counts, filter_courses, parse_course_json, profile_ids
+from course_data import course_info, filter_courses, parse_course_json, profile_ids, seat_counts
 from eams import EamsError, Registrar, check_response, retry_after
 
 
@@ -13,18 +13,18 @@ class CourseDataTests(unittest.TestCase):
             list,
         )
         data = parse_course_json("var count = {123:{sc:'02',lc:5}};", dict)
-        row = course_info(rows[0], data)
+        row = course_info(rows[0])
         self.assertEqual(row["name"], 'O\'Hare, "A:B"')
         self.assertEqual(row["id"], "123")
-        self.assertEqual(row["enrolled"], 2)
-        self.assertEqual(row["limit"], 5)
+        self.assertEqual(seat_counts(data)[row["id"]], {"enrolled": 2, "limit": 5})
         self.assertEqual(filter_courses([row], "teacher=甲"), [row])
         self.assertEqual(filter_courses([row], "HARE"), [row])
 
     def test_unknown_enrollment(self):
         for value in (None, -1, False, "N/A", "3.4"):
-            self.assertEqual(counts({"1": {"sc": value, "lc": "0"}}, 1), {"enrolled": None, "limit": 0})
-        self.assertEqual(counts({}, 1), {"enrolled": None, "limit": None})
+            data = {"1": {"sc": value, "lc": "0", "extra": "ignored"}}
+            self.assertEqual(seat_counts(data), {"1": {"enrolled": None, "limit": 0}})
+        self.assertEqual(seat_counts({"1": {}}), {"1": {"enrolled": None, "limit": None}})
 
     def test_profiles(self):
         self.assertEqual(profile_ids({}), [])

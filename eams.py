@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
 
 from config import DEFAULT_ORIGIN, eams_origin, inquiry_settings, request_headers
-from course_data import course_info, parse_course_json, profile_ids
+from course_data import course_info, parse_course_json, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
 
@@ -168,7 +168,7 @@ class Registrar:
         params = {"projectId": project_id, "semesterId": semester_id}
         text = await self.request("!queryStdCount.action", params=params, timeout=10)
         try:
-            return parse_course_json(text, dict)
+            return seat_counts(parse_course_json(text, dict))
         except (ValueError, RecursionError) as exc:
             raise EamsError("invalid", "Invalid enrollment counts. Check the semester settings") from exc
 
@@ -226,6 +226,7 @@ async def catalog(config, user, profiles=None):
             except EamsError as exc:
                 warnings.append(f"Seat counts unavailable · {exc}")
     return {
-        "tables": {pid: [course_info(row, enrollments) for row in rows] for pid, rows in tables.items()},
+        "tables": {pid: [course_info(row) for row in rows] for pid, rows in tables.items()},
+        "counts": enrollments,
         "warnings": warnings,
     }

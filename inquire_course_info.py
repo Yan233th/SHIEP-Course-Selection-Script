@@ -44,7 +44,11 @@ async def inquire_course_info():
         return
     for warning in result["warnings"]:
         print(warning)
-    courses = [dict(row, profileId=pid) for pid, rows in result["tables"].items() for row in rows]
+    courses = [
+        dict(row, profileId=pid, **result["counts"].get(row["id"], {"enrolled": None, "limit": None}))
+        for pid, rows in result["tables"].items()
+        for row in rows
+    ]
     if not courses:
         print("No courses found.")
         return

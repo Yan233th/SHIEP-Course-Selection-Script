@@ -122,26 +122,25 @@ def profile_ids(user: dict) -> list[str]:
     return list(dict.fromkeys(str(pid) for pid in ids if pid is not None and str(pid)))
 
 
-def counts(enrollments: dict, course_id: str) -> dict:
-    record = enrollments.get(str(course_id), {})
-
-    def number(key):
-        value = str(record.get(key, "")).strip()
+def seat_counts(records: dict) -> dict:
+    def number(value):
+        value = str(value).strip()
         return int(value) if value.isdecimal() and len(value) <= 10 else None
 
-    return {"enrolled": number("sc"), "limit": number("lc")}
-
-
-def course_info(row: dict, enrollments: dict) -> dict:
-    course_id = str(row["id"])
     return {
-        "id": course_id,
+        course_id: {"enrolled": number(record.get("sc")), "limit": number(record.get("lc"))}
+        for course_id, record in records.items()
+    }
+
+
+def course_info(row: dict) -> dict:
+    return {
+        "id": str(row["id"]),
         "no": str(row.get("no", "")),
         "name": str(row.get("name", "")),
         "credits": row.get("credits"),
         "type": str(row.get("courseTypeName", "")),
         "teacher": str(row.get("teachers", "")),
-        **counts(enrollments, course_id),
     }
 
 

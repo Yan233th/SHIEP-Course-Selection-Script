@@ -8,10 +8,10 @@ from pathlib import Path
 from aiohttp import web
 
 from config_loader import write_config
-from course_data import counts, profile_ids
+from course_data import profile_ids
 from eams import EamsError, catalog, fetch_enrollments, validate_account
 from webui.runs import Runs
-from webui.settings import ConfigError, Settings, StaleConfig, field, get_user, identifiers, require
+from webui.settings import ConfigError, Settings, StaleConfig, field, get_user, require
 
 STATIC = Path(__file__).with_name("static")
 
@@ -155,19 +155,7 @@ class Interface:
                         }
                     return web.json_response(result)
                 case "check":
-                    ids = (
-                        identifiers(data["ids"])
-                        if "ids" in data
-                        else {
-                            str(cid)
-                            for u in config.get("USER_CONFIGS", [])
-                            for table in u.get("tables", [])
-                            for cid in table.get("course_ids", [])
-                        }
-                    )
-                    require(ids, "Add courses to your plan first")
-                    enrollments = await fetch_enrollments(config)
-                    return web.json_response({cid: counts(enrollments, cid) for cid in ids})
+                    return web.json_response(await fetch_enrollments(config))
 
     async def start(self, request):
         data = await body(request)

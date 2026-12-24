@@ -45,7 +45,7 @@ function update(config, {action, label, previous, tables} = {}) {
   }
   if (!before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
       (action === 'account' && account === previous)) {
-    state.counts.clear();
+    state.counts = {};
     $('available').checked = false;
     notice('catalog-status');
   }
@@ -71,9 +71,26 @@ function savePlan() {
   return save({action: 'plan', edits: [...state.edits.values()]});
 }
 
+function replaceCounts(counts, resetPage = false) {
+  state.counts = counts;
+  catalog.redraw(resetPage);
+  board.refreshCounts();
+}
+
+async function checkCounts() {
+  let counts = {};
+  try {
+    counts = await api('check', {});
+  } finally {
+    // A failed lookup leaves seats unknown across all accounts.
+    notice('catalog-status');
+    replaceCounts(counts);
+  }
+}
+
 const settings = initSettings({task, save, savePlan});
 const catalog = initCatalog({
-  task, savePlan, edited: sync,
+  task, savePlan, checkCounts, replaceCounts, edited: sync,
   discard() {
     state.edits.clear();
     catalog.redraw(false);
@@ -85,7 +102,7 @@ const catalog = initCatalog({
   },
 });
 const board = initBoard({
-  task, savePlan, refreshCounts: () => catalog.redraw(false),
+  task, savePlan, checkCounts,
   changed(ended) {
     if (!state.config) {
       // A broken TOML file must not prevent stopping a running selection.
@@ -93,9 +110,9 @@ const board = initBoard({
       return;
     }
     sync();
-    if (ended) {
+    if (ended && hasInquiry()) {
       for (const course of state.run?.courses ?? []) {
-        state.counts.set(course.id, {enrolled: null, limit: null});
+        if (course.attempts) delete state.counts[course.id];
       }
       catalog.redraw(false);
       notice('catalog-status', 'Run complete. Choose “Refresh seats” to get current counts.');

@@ -1,5 +1,4 @@
 from config_loader import load_config
-from course_data import counts
 from eams import EamsError, fetch_enrollments
 
 
@@ -16,8 +15,8 @@ async def check_course():
     for user in config.get("USER_CONFIGS", []):
         for table in user.get("tables", []):
             for course_id in table.get("course_ids", []):
-                seats = counts(enrollments, course_id)
-                if None in seats.values():
+                seats = enrollments.get(str(course_id))
+                if seats is None or None in seats.values():
                     status = "Unknown"
                 elif seats["enrolled"] < seats["limit"]:
                     status = "Available"

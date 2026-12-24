@@ -1,7 +1,8 @@
-import {$, api, button, capacity, checkCounts, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
+import {$, api, button, capacity, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
         running, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
+const expanded = new WeakSet();
 const fields = ['id', 'no', 'name', 'teacher', 'type', 'credits', 'enrolled', 'limit'];
 const profile = $('profile'), account = $('account'), search = $('search');
 let page = 0, visible = [];
@@ -108,6 +109,8 @@ function drawResults(reset = true) {
     const {id, name, no, teacher, type, credits, profileId} = course;
     const seats = capacity(course);
     const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
+    info.open = expanded.has(course);
+    info.ontoggle = () => info.open ? expanded.add(course) : expanded.delete(course);
     const profileName = !profile.value ? tableName(tableFor(profileId)) : '';
     summary.append(el('span', 'course-name', name || 'Course ID ' + id),
       el('span', 'meta', meta(teacher, profileName, creditLabel(credits))));
@@ -142,7 +145,7 @@ function openIds() {
   $('ids-dialog').showModal();
 }
 
-export function initCatalog({task, savePlan, discard, review, edited}) {
+export function initCatalog({task, savePlan, checkCounts, replaceCounts, discard, review, edited}) {
   function sync() {
     const locked = state.busy || running();
     const tables = state.account?.tables ?? [];
@@ -236,15 +239,10 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
       const catalog = state.catalogs.get(label) ?? new Map();
       for (const {profileId} of selected) catalog.delete(profileId);
       for (const [pid, records] of Object.entries(data.tables)) {
-        const courses = new Map();
-        for (const {enrolled, limit, ...course} of records) {
-          courses.set(course.id, {...course, profileId: pid});
-          state.counts.set(course.id, {enrolled, limit});
-        }
-        catalog.set(pid, courses);
+        catalog.set(pid, new Map(records.map(course => [course.id, {...course, profileId: pid}])));
       }
       state.catalogs.set(label, catalog);
-      redraw();
+      replaceCounts(data.counts, true);
       notice('catalog-status', data.warnings.join(' · '), 'error');
     });
   }
@@ -297,9 +295,7 @@ export function initCatalog({task, savePlan, discard, review, edited}) {
     $('ids-dialog').close();
   };
   $('check').onclick = () => task('catalog-status', 'Refreshing seat counts…', async () => {
-    const selected = state.account ? coursesFor(state.account) : [];
-    await checkCounts([...rows(), ...selected]);
-    redraw(false);
+    await checkCounts();
     notice('catalog-status', 'Seat counts updated');
   });
   $('review').onclick = review;

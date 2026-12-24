@@ -6,7 +6,7 @@ The CLI and the web server call the same code in [eams.py](eams.py). Each accoun
 
 - Validation opens `stdElectCourse.action`.
 - A catalog query opens the entry and activates each requested table with `!defaultPage.action` before reading `!data.action`.
-- Catalog loads and direct seat checks each use the inquiry account for one `!queryStdCount.action` request across the whole project and semester. When the catalog belongs to that account, the client reuses its session. A failed count lookup leaves the catalog available.
+- Catalog loads and direct seat checks each use the inquiry account for one `!queryStdCount.action` request across the whole project and semester. When the catalog belongs to that account, the client reuses its session. Each lookup replaces seat counts for all tables and plans in the tab. Missing counts become unknown. A failed lookup clears the counts and leaves the catalogs available.
 - Selection opens the entry, activates a table on first use, and submits one lesson per `!batchOperator.action` request. The scheduler can work from saved IDs without downloading a catalog.
 - [course_data.py](course_data.py) reads JSON and common JavaScript object literals without executing remote code. Numeric strings are accepted for enrollment counts. Missing or malformed counts are reported as unknown.
 
