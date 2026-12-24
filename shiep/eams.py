@@ -58,7 +58,7 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         300 <= status < 400
         or status in (401, 403)
         or re.search(
-            r'请(先|重新)?登[录陆]|登录已失效|<input\b[^>]*type\s*=\s*["\']?password\b', text, re.I
+            r'请(先|重新)?登[录陆]|登录已失效|会话已经?被?过期|<input\b[^>]*type\s*=\s*["\']?password\b', text, re.I
         )
     ):
         raise EamsError("expired", "Session expired or access denied. Check your cookies")

@@ -72,6 +72,8 @@ class CourseDataTests(unittest.TestCase):
         for status, text, code in [
             (302, "", "expired"),
             (200, '<input type="password">', "expired"),
+            (200, "<div>您的会话已经被过期，请再次登录</div>", "expired"),
+            (200, "会话已过期", "expired"),
             (429, "", "limited"),
             (200, "过快点击", "limited"),
             (503, "", "unavailable"),
