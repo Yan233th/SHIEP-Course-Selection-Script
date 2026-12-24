@@ -53,7 +53,13 @@ def retry_after(value: str) -> float:
         return 0
 
 
+def strip_scripts(text):
+    return re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+
+
 def check_response(status: int, text: str, delay: float, *, submitting: bool):
+    if submitting:
+        text = strip_scripts(text)
     if (
         300 <= status < 400
         or status in (401, 403)
@@ -75,18 +81,18 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
 
 def selection_receipt(text):
     """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
-    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
-    text = unescape(re.sub(r"<[^>]+>", "", text))
+    text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(text)))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
-    if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", text):
-        return "already", "Already enrolled"
     if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
         return "selected", "Enrolled"
 
-    # Only a complete refusal may trigger another POST. A keyword can also
-    # occur in a question, a negation, or a note after a positive result.
+    # Match the complete explanation, never a keyword in a question or a note.
     detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
     declined = detail != text
+    if re.fullmatch(r"[您你]?已经?选过(?:该课程?|该教学班)?了?", detail):
+        return "already", "Already enrolled"
+    if re.fullmatch(r"服务暂不可用(?:（503）|\(503\))?", detail):
+        raise EamsError("unavailable", "Registrar unavailable")
     if re.fullmatch(
         r"(?:与(?:其他|已选)(?:课程|教学班)|已经?选过的其他课程与这门课)?"
         r"(?:上课时间|时间|课程|选课)?(?:有|发生|存在)?冲突",
@@ -102,7 +108,7 @@ def selection_receipt(text):
     if re.fullmatch(
         r"(?:(?:\d+(?:\.\d+)?学分|已经?选过其他课程)[，,])?"
         r"(?:[本该]?(?:教学班|课程))?(?:选课)?"
-        r"(?:(?:名额|人数|容量)?已经?满员?|人数已经?达到?上限|(?:已达|达到|超过|超出)(?:人数|容量)上限)",
+        r"(?:(?:名额|人数|容量)?已经?满员?|人数已经?达到?上限|(?:已经?达到?|达到|超过|超出)(?:人数|容量)上限)",
         detail,
     ) or (declined and re.fullmatch(r"(?:教学班)?(?:人数|容量)上限", detail)):
         raise EamsError("full", "Course full")

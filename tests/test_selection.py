@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from shiep.eams import EamsError, Registrar, selection_receipt
+from shiep.eams import EamsError, Registrar, check_response, selection_receipt
 from shiep.selection import Course, Selection, interleave
 
 
@@ -42,12 +42,18 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("成功", "selected"),
             ("Success", "selected"),
             ("已经选过", "already"),
+            ("操作失败:已经选过", "already"),
             ("<p>您已经选过该课程了。</p>", "already"),
             ("已选过该课程", "already"),
             ("已选过&nbsp;该教学班", "already"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(selection_receipt(text)[0], status)
+
+    def test_script_messages_do_not_override_the_receipt(self):
+        text = "<script>const errors = ['请登录', '过快点击', '当前选课不开放']</script><p>选课成功</p>"
+        check_response(200, text, 0, submitting=True)
+        self.assertEqual(selection_receipt(text)[0], "selected")
 
     def test_other_enrollments_do_not_override_rejections(self):
         for text, code in (
@@ -75,6 +81,9 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("Error", "error"),
             ("名额已满", "full"),
             ("选课人数已达到上限", "full"),
+            ("选课失败：已达到人数上限", "full"),
+            ("已达到人数上限", "full"),
+            ("服务暂不可用（503）", "unavailable"),
             ("选课失败：教学班人数上限", "full"),
             ("2学分，选课人数已达到上限", "full"),
             ("超过容量上限", "full"),
