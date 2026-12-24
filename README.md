@@ -4,27 +4,15 @@ Use the browser or CLI to look up courses, check enrollment, validate login cook
 
 ## Start locally
 
-Install Python 3.12+ and `uv`, then run the demo from the project root. The first run prepares the environment from `uv.lock`.
+Install Python 3.12+ and `uv`, then run from the project root.
 
 ```sh
-uv run --frozen main.py --web --demo
+uv run --frozen main.py --web
 ```
 
-Open [127.0.0.1:8765](http://127.0.0.1:8765/). **Local demo** means the app is using two sample accounts, temporary settings and a local HTTP registrar. Restarting resets the demo. Do not enter real credentials in the demo.
+Open [127.0.0.1:8765](http://127.0.0.1:8765/) and check the registrar address in the header. The default is `jw.shiep.edu.cn`. The machine running Python needs campus network or VPN access. Opening the UI reads local configuration. Confirming a run sends selections to the configured server. To try a temporary setup first, see [Local simulator](#local-simulator).
 
-The demo keeps course titles and instructor names in Chinese. Search for `id=g3` and add it, then do the same for `id=m2`. Choose **Review**, enable **Keep trying** and click **Start run**.
-
-Each account gets HTTP 503 on its first attempt at `g3`. For other courses with open seats, each account has a 20% chance of getting a single 503. The first time `m2` reports that it’s full, a student drops the course after a random delay of 1–5 seconds. Only one account can take that seat. The course `g4` stays full. Use **Stop run** to stop waiting.
-
-### Connect to the university
-
-```sh
-uv run --frozen main.py --web --port 8766
-```
-
-Open [127.0.0.1:8766](http://127.0.0.1:8766/) and check for **University registrar**. You can omit `--port` to use 8765 when it is free. The machine running Python needs access to the campus network or VPN. Opening the page reads local configuration. Confirming a run sends actual course selections.
-
-The server binds to `127.0.0.1`. For an SSH session, forward the port from your own computer, for example with `ssh -N -L 8766:127.0.0.1:8766 user@server`. The UI has no separate login. Use a trusted machine where other local users cannot access the port. Anyone who can reach the service can use the configured accounts. Keep it off public networks.
+The server binds to `127.0.0.1`. For an SSH session, forward the port from your own computer, for example with `ssh -N -L 8765:127.0.0.1:8765 user@server`. The UI has no separate login. Use a trusted machine where other local users cannot access the port. Anyone who can reach the service can use the configured accounts. Keep it off public networks.
 
 ## Web workflow
 
@@ -46,7 +34,8 @@ The web UI creates `config.toml` in the working directory on the first save. To 
 - **Tables and courses** — Look for `profileId` or `electionProfile.id` in the course table URL or its requests in the Network panel. Store one lesson ID per array entry in priority order, for example `course_ids = ["123", "456"]`. A course number and a lesson ID are different fields.
 - **Inquiry** — Set `[INQUIRY].account` to the unique label of any account in `USER_CONFIGS`. This account can have no tables, empty tables or its own course plan. The web UI keeps the reference in sync when you rename an account. Deleting the referenced account turns seat counts off.
 - **Seat counts** — Copy `semesterId` and check `projectId` (default `"1"`) in the `queryStdCount.action` request in the Network panel. Each lookup covers the whole project and semester. The catalog and plan always belong to the selected account. You can browse courses and submit a plan with seat counts off.
-- **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Demo settings are temporary and the local registrar always connects directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
+- **Server** — Set `EAMS_ORIGIN` at the top of the file to a trusted HTTPS origin without a path. HTTP is allowed only on loopback. The CLI and web UI send the configured cookies to this address. Use separate configurations for different servers.
+- **Network** — Leave `USE_PROXY` off for direct campus access. To use a proxy, enter its address as seen by the Python server, such as `socks5://127.0.0.1:1080` or `http://127.0.0.1:8080`. Turning it off keeps the saved address. Loopback requests always connect directly. HTTPS verifies certificates and hostnames. For a private campus CA, set `SSL_CERT_FILE` to a trusted PEM CA bundle before launching Python.
 
 The web UI saves the TOML file atomically and retains unrelated fields. The TOML writer removes comments and reformats the file. If you edit the file manually or save in another tab, refresh before saving or starting a run. Do not commit `config.toml`.
 
@@ -58,7 +47,7 @@ The CLI reads `config.toml` without modifying it. Edit your plan in the web UI o
 
 | Command | Action |
 | --- | --- |
-| `--web [--demo] [--port PORT]` | Start the local web server |
+| `--web [--port PORT]` | Start the local web server |
 | `--inquire` | Choose an account, search its courses and optionally export the results to CSV |
 | `--validate` | Check the configured logins |
 | `--check` | Report available, full and unknown counts for saved courses |
@@ -67,11 +56,22 @@ The CLI reads `config.toml` without modifying it. Edit your plan in the web UI o
 
 Use Ctrl+C to exit. The standard mode finishes after definitive results and bounded retries. `--endless` waits for opening and retries full courses. Conflicts, expired sessions and ambiguous submissions need attention. See [session and scheduling behavior](about_access_permissions.md) for details.
 
+## Local simulator
+
+```sh
+uv run --frozen python -m simulator --web
+```
+
+This runs the same UI on port 8765 with an isolated, temporary configuration and two sample accounts. Only forward the UI port over SSH. Use sample credentials only. Restarting discards changes. Choose **Load courses**, add `g3` and `m2`, then choose **Review**, **Keep trying** and **Start run**.
+
+Each account gets HTTP 503 on its first attempt at `g3`. For other courses with open seats, each account has a 20% chance of getting a single 503. The first time `m2` reports that it’s full, a student drops the course after a random delay of 1–5 seconds. Only one account can take that seat. The course `g4` stays full. Use **Stop run** to stop waiting.
+
+For a standalone registrar, run `uv run --frozen python -m simulator`. It listens at `http://127.0.0.1:8766`. Both commands accept `--port`. Use a separate TOML file with this origin and the [sample accounts and term](simulator/server.py).
+
 ## Tests
 
-Both commands use isolated temporary data and loopback HTTP servers.
+The suite runs the CLI and web server against temporary local fixtures.
 
 ```sh
 uv run --frozen python -m unittest discover -s tests
-uv run --frozen python -m demo.mock_eams
 ```

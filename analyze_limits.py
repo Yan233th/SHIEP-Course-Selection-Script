@@ -2,12 +2,12 @@ import asyncio
 import aiohttp
 from aiohttp_socks import ProxyConnector
 from config_loader import choose_catalog_account, load_config
-from config import eams_origin, request_headers
+from config import eams_origin, is_loopback, request_headers
 
 config = load_config()
-USE_PROXY = config.get("USE_PROXY", False)
 proxies = config.get("proxies", {})
 origin = eams_origin(config)
+USE_PROXY = config.get("USE_PROXY", False) and not is_loopback(origin)
 elect_url = f"{origin}/eams/stdElectCourse"
 headers = request_headers(origin)
 

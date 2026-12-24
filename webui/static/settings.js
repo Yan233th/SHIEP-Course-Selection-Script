@@ -32,9 +32,6 @@ function fillNetwork() {
   network.elements.useProxy.checked = config.useProxy;
   network.elements.proxy.value = '';
   network.elements.proxy.placeholder = config.hasProxy ? 'Leave blank to keep' : 'socks5://127.0.0.1:1080';
-  $('proxy-hint').textContent = config.demo
-    ? 'Demo requests always stay local. Proxy settings reset on restart.'
-    : 'Enter a SOCKS5 or HTTP proxy address the server can reach.';
   showProxy();
 }
 
@@ -65,9 +62,7 @@ function openEditor(account) {
   for (const key of ['JSESSIONID', 'SERVERNAME']) {
     form.elements[key].placeholder = account?.configured ? 'Leave blank to keep' : 'Cookie value';
   }
-  $('cookie-hint').textContent = state.config.demo
-    ? 'Use demo accounts only. Never enter real cookies here.'
-    : 'Enter only the cookie values. The server saves them in config.toml and keeps them hidden here.';
+  $('cookie-hint').textContent = 'Use cookies for ' + new URL(state.config.origin).host + '. Saved values stay hidden.';
   dialog.showModal();
 }
 
@@ -117,7 +112,6 @@ export function initSettings({task, save, savePlan}) {
     $('save-pending').hidden = !state.edits.size || running();
     $('config-hint').textContent = running() ? 'You can edit settings when the run ends.'
       : state.edits.size ? 'Save your plan before editing accounts.'
-      : state.config.demo ? 'Demo settings reset on restart. Never enter real credentials here.'
       : 'The web UI and CLI share the same plan and settings in config.toml on the server.';
   }
 
@@ -198,8 +192,7 @@ export function initSettings({task, save, savePlan}) {
     data.useProxy = network.elements.useProxy.checked;
     task('settings-status', 'Saving…', async () => {
       await save({action: 'network', ...data});
-      notice('settings-status', state.config.demo ? 'Demo settings saved'
-        : data.useProxy ? 'Saved. Requests will use the proxy.' : 'Saved. Requests will connect directly.');
+      notice('settings-status', 'Network settings saved');
     });
   };
 

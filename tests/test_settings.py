@@ -205,11 +205,26 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual([t["profileId"] for t in tables], ["10", "11", "12"])
         self.assertEqual([t["course_ids"] for t in tables], [["7"], [], []])
 
-    def test_reject_malformed_or_redirected_config(self):
+    def test_registrar_origins(self):
+        for origin, expected in [
+            ("https://EXAMPLE.org:443/", "https://example.org"),
+            ("https://example.org:8443", "https://example.org:8443"),
+            ("http://127.0.0.1:8123", "http://127.0.0.1:8123"),
+            ("http://[::1]:8123", "http://[::1]:8123"),
+        ]:
+            write_config(self.path, {"EAMS_ORIGIN": origin})
+            self.assertEqual(self.settings.read()[1]["origin"], expected)
+        for address in ("http://example.org", "http://localhost.example", "https://u:p@example.org",
+                        "https://host/path", "https://host?x", "https://host#id", "http://[::1]foo", 1):
+            write_config(self.path, {"EAMS_ORIGIN": address})
+            with self.subTest(address=address), self.assertRaises(ConfigError):
+                parse_config(self.path.read_bytes())
+
+    def test_reject_malformed_config(self):
         for data in [
             {"USER_CONFIGS": {}},
             {"USE_PROXY": "false"},
-            {"EAMS_ORIGIN": "http://127.0.0.1:8123"},
+            {"EAMS_ORIGIN": "http://127.0.0.1:81234"},
             {"INQUIRY_USER_DATA": {"cookies": {"JSESSIONID": 123}}},
             {"INQUIRY": {}, "INQUIRY_USER_DATA": {}},
             {"INQUIRY_USER_DATA": {"tables": [{"profileId": 10, "course_ids": [7]}]}},

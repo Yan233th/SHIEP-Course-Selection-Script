@@ -1,10 +1,10 @@
 # UI Design
 
-In the [demo](README.md#start-locally), search for `no=GE101`. Both sections have the same title and different instructors. Keep the title and instructor together so students can tell the sections apart. During a run, keep each course in place so a student can glance away and find it again.
+In the [simulator](README.md#local-simulator), search for `no=GE101`. Both sections have the same title and different instructors. Keep the title and instructor together so students can tell the sections apart. During a run, keep each course in place so a student can glance away and find it again.
 
 ## Page hierarchy
 
-Use the page names as navigation. The active link supplies the browser title. Reserve the rest of the header for **Local demo** or **University registrar** so students can always see where submissions will go.
+Use the page names as navigation. The active link supplies the browser title. Reserve the rest of the header for the registrar host and port so students can always see where submissions will go.
 
 Keep navigation links at the same weight on every page. Mark the current page with navy text and an underline. Place the blue running indicator in the gap after **Enrollment**. Reserve the scrollbar gutter so switching between short and long pages keeps every link in place.
 
@@ -78,8 +78,8 @@ In the popover, keep the full title and teacher together. Give the remaining sea
 
 Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 
-## Review in the demo
+## Review with the simulator
 
-1. Start a [fresh demo](README.md#start-locally) at phone width. Add `g3` and `m1`. Check that **View plan** reaches both tables and that the long title of `g3` leaves room for the instructor on the board.
+1. Start a [fresh simulator](README.md#local-simulator) at phone width. Load the courses and add `g3` and `m1`. Check that **View plan** reaches both tables and that the long title of `g3` leaves room for the instructor on the board.
 2. Run in standard mode. The first attempt for `g3` returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.

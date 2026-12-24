@@ -1,17 +1,12 @@
-"""Run the project's real CLI against a fresh, loopback-only course system."""
+"""Loopback EAMS server with one shared catalog and per-account enrollments."""
 
 import asyncio
 import json
-import sys
-import tempfile
 from pathlib import Path
 from random import random, uniform
 
-import tomli_w
 from aiohttp import web
-from aiohttp.test_utils import TestServer
 
-ROOT = Path(__file__).resolve().parents[1]
 BASE = "/eams/stdElectCourse"
 COOKIES = {"JSESSIONID": "demo-student", "SERVERNAME": "demo-node"}
 
@@ -20,7 +15,7 @@ ACCOUNTS = {"林同学": COOKIES, "陈同学": {**COOKIES, "JSESSIONID": "demo-s
 TERM = {"projectId": "1", "semesterId": "demo-term"}
 
 
-def demo_config(origin):
+def sample_config(origin):
     return {
         "EAMS_ORIGIN": origin,
         "USER_CONFIGS": [
@@ -58,9 +53,7 @@ def make_target(*, randomize=True):
             all(request.cookies.get(k) == v for k, v in cookies.items()) for cookies in ACCOUNTS.values()
         ):
             raise web.HTTPUnauthorized()
-        response = await handler(request)
-        print(f"{request.method} {request.rel_url} -> {response.status}", flush=True)
-        return response
+        return await handler(request)
 
     async def entry(request):
         return web.Response(text="模拟选课入口")
@@ -122,7 +115,6 @@ def make_target(*, randomize=True):
             selected.add(selection)
             course["enrolled"] = int(course["enrolled"]) + 1
             reply = "选课成功"
-        print(f"  {course_id}: {reply}", flush=True)
         return web.Response(status=status, text=reply)
 
     app = web.Application(middlewares=[verify_request])
@@ -137,83 +129,3 @@ def make_target(*, randomize=True):
         ]
     )
     return app
-
-
-async def cli(directory, option, answers=""):
-    path = Path(directory) / "config.toml"
-    original = path.read_bytes()
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-B",
-        str(ROOT / "main.py"),
-        option,
-        cwd=directory,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-    )
-    try:
-        output, _ = await asyncio.wait_for(process.communicate(answers.encode()), 15)
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
-    text = output.decode()
-    if process.returncode:
-        raise RuntimeError(text)
-    if path.read_bytes() != original:
-        raise RuntimeError(f"{option} modified config.toml")
-    return text
-
-
-async def main():
-    async with TestServer(make_target(randomize=False), host="127.0.0.1") as target:
-        with tempfile.TemporaryDirectory() as directory:
-            config = {
-                "EAMS_ORIGIN": str(target.make_url("/")).rstrip("/"),
-                "INQUIRY": {"account": "Seats", **TERM},
-                "USER_CONFIGS": [
-                    {
-                        "label": "Demo",
-                        "cookies": COOKIES,
-                        "tables": [{"profileId": "general", "course_ids": ["g1", "g4"]}],
-                    },
-                    {"label": "Seats", "cookies": ACCOUNTS["陈同学"], "tables": []},
-                ],
-            }
-            path = Path(directory) / "config.toml"
-            path.write_text(tomli_w.dumps(config))
-            for option, answers, expected in [
-                ("--validate", "", ["Valid cookies: 2"]),
-                ("--check", "", ["available courses: 1", "Unavailable courses: 1"]),
-                ("--inquire", "id=g1\ny\ncourses\nq\n", ["Enrolled: 34/40", "Successfully exported 1"]),
-                (
-                    "--start",
-                    "",
-                    ["Course ID g1: Selection Succeeded!", "Course ID g4: Failed (reason: Course full)"],
-                ),
-                (
-                    "--start",
-                    "",
-                    ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: Course full)"],
-                ),
-                ("--inquire", "\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
-            ]:
-                output = await cli(directory, option, answers)
-                if not all(s in output for s in expected):
-                    raise RuntimeError(f"{option} returned unexpected output:\n{output}")
-                print(f"  {option}: {', '.join(expected)}", flush=True)
-
-            path.write_text(tomli_w.dumps(demo_config(config["EAMS_ORIGIN"])))
-            output = await cli(directory, "--inquire", "2\nprofileId=major\nn\nq\n")
-            if (
-                "Fetching courses for 陈同学" not in output
-                or "Table: major" not in output
-                or "Table: general" in output
-            ):
-                raise RuntimeError(f"Unexpected catalog results:\n{output}")
-            print("  --inquire: filtered courses by table")
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

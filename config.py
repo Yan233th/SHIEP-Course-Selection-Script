@@ -1,4 +1,6 @@
 import re
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
 DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
 DEFAULT_PROJECT_ID = "1"
@@ -48,6 +50,7 @@ def inquiry_settings(config):
 
 def validate_config(config):
     """Check the shared TOML without rewriting IDs, credentials or unrelated fields."""
+    eams_origin(config)
     users = config.get("USER_CONFIGS", [])
     require(isinstance(users, list), "USER_CONFIGS must be an array")
     require(isinstance(config.get("USE_PROXY", False), bool), "USE_PROXY must be a boolean")
@@ -76,12 +79,32 @@ def validate_config(config):
             identifier(inquiry[key])
 
 
+def is_loopback(origin):
+    host = urlsplit(origin).hostname
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
 def eams_origin(settings):
-    """Only the local integration fixture may override the campus endpoint."""
-    origin = settings.get("EAMS_ORIGIN", DEFAULT_ORIGIN)
-    if origin != DEFAULT_ORIGIN and not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
-        raise ValueError("EAMS_ORIGIN must point to the local demo server")
-    return origin
+    origin = field(settings.get("EAMS_ORIGIN", DEFAULT_ORIGIN)).removesuffix("/")
+    message = "Enter an HTTPS server address without a path. HTTP is only allowed on loopback"
+    try:
+        url = urlsplit(origin)
+        port = url.port
+    except ValueError as exc:
+        raise ConfigError(message) from exc
+    host = url.hostname
+    require(host and re.fullmatch(r"[a-zA-Z0-9.:-]+", host) and port != 0, message)
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None:
+        authority += f":{port}"
+    require(origin.lower() == f"{url.scheme}://{authority}", message)
+    require(url.scheme == "https" or (url.scheme == "http" and is_loopback(origin)), message)
+    if (url.scheme, port) in {("https", 443), ("http", 80)}:
+        authority = authority.rsplit(":", 1)[0]
+    return f"{url.scheme}://{authority}"
 
 
 def request_headers(origin):

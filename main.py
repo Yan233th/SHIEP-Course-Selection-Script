@@ -16,7 +16,6 @@ def main(argv):
     commands.add_argument("--inquire", action="store_true", help="Find courses and export CSV")
     commands.add_argument("--validate", action="store_true", help="Check account cookies")
     commands.add_argument("--check", action="store_true", help="Check course availability")
-    parser.add_argument("--demo", action="store_true", help="Use an isolated local registrar with --web")
     parser.add_argument("--port", type=int, help="Loopback port for --web (default 8765)")
     parser.add_argument(
         "--endless", action="store_true", help="Wait for opening and retry full courses with --start"
@@ -25,8 +24,8 @@ def main(argv):
         parser.print_help()
         return
     args = parser.parse_args(argv)
-    if not args.web and (args.demo or args.port is not None):
-        parser.error("--demo and --port require --web")
+    if not args.web and args.port is not None:
+        parser.error("--port requires --web")
     if args.port is not None and not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
     if args.endless and not args.start:
@@ -35,7 +34,7 @@ def main(argv):
     if args.web:
         from webui import serve
 
-        serve(demo=args.demo, port=args.port or 8765)
+        serve(port=args.port or 8765)
     elif args.start:
         asyncio.run(main_select_courses(endless=args.endless))
     elif args.inquire:

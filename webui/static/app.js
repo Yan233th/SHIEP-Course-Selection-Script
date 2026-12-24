@@ -52,8 +52,8 @@ function update(config, {action, label, previous, tables} = {}) {
   const enabled = hasInquiry();
   $('check').hidden = $('check-all').hidden = $('seat-filter').hidden = !enabled;
   $('setup-seats').hidden = $('setup-check').hidden = enabled;
-  $('environment').textContent = config.demo ? 'Local demo' :
-    'University registrar' + (enabled ? ' · Semester ' + semesterId : '');
+  $('environment').textContent = new URL(config.origin).host;
+  $('environment').title = config.origin;
   settings.render(action);
   catalog.render();
   sync();
@@ -117,7 +117,6 @@ const board = initBoard({
       catalog.redraw(false);
       notice('catalog-status', 'Run complete. Choose “Refresh seats” to get current counts.');
     }
-    catalog.loadDemo();
   },
 });
 
@@ -137,7 +136,6 @@ function route() {
     if (currentOnly && !running()) board.showPreview(new Set([state.account?.label]));
     else board.visit();
   } else board.closeDetail();
-  if (page === 'courses') catalog.loadDemo();
   currentOnly = false;
   window.scrollTo(0, 0);
 }

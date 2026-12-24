@@ -376,16 +376,14 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   });
   $('start').onclick = () => {
     const courses = chosen();
-    $('confirm-title').textContent = meta(state.config.demo ? 'Local demo' : 'University registrar',
-      countLabel(courses.length, 'course'));
+    $('confirm-title').textContent = meta(new URL(state.config.origin).host, countLabel(courses.length, 'course'));
     $('confirm-list').replaceChildren(...Array.from(groupBy(courses, 'label'), ([label, items]) =>
       detailLine(label, meta(countLabel(new Set(items.map(c => c.profileId)).size, 'table'),
         countLabel(items.length, 'course')))));
     const dirty = state.edits.size > 0;
     $('confirm-detail').textContent = (dirty ? 'All plan changes will be saved first. ' : '') +
       ($('endless').checked ? 'The run will wait for enrollment to open and retry full courses. ' : '') +
-      (state.config.demo ? 'No requests will go to the university.'
-        : 'This sends your selections to the university. Stopping the run won’t drop any courses.');
+      'Stopping the run won’t drop any courses.';
     $('submit-run').textContent = dirty ? 'Save and submit' : 'Submit';
     notice('confirm-status');
     $('confirm-run').showModal();

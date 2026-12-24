@@ -9,6 +9,8 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from eams import EamsError, Registrar
 from main_select_courses import Selection
+from config_loader import write_config
+from simulator.server import make_target, sample_config
 from webui import make_app
 from webui.runs import LOG_LIMIT
 
@@ -16,8 +18,12 @@ from webui.runs import LOG_LIMIT
 class WebTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
-        self.demo_random = self.enterContext(patch("demo.mock_eams.random", return_value=0.5))
-        self.client = await self.enterAsyncContext(TestClient(TestServer(make_app(self.path, demo=True))))
+        self.random = self.enterContext(patch("simulator.server.random", return_value=0.5))
+        target = await self.enterAsyncContext(TestServer(make_target()))
+        self.server = str(target.make_url("/")).rstrip("/")
+        path = self.path.with_name("sample.toml")
+        write_config(path, sample_config(self.server))
+        self.client = await self.enterAsyncContext(TestClient(TestServer(make_app(path))))
         self.origin = str(self.client.make_url("/")).rstrip("/")
         self.config = await (await self.client.get("/api/config")).json()
 
@@ -48,8 +54,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                     return data
 
     async def test_single_and_batch_validation_without_disclosing_cookies(self):
-        self.assertTrue(self.config["demo"])
-        self.assertFalse(self.path.exists())
+        self.assertEqual(self.config["origin"], self.server)
         self.assertNotIn("demo-student", json.dumps(self.config))
         results = await self.post("validate")
         self.assertEqual([row["status"] for row in results], ["valid", "valid"])
@@ -64,13 +69,12 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("validate", label="A"))[0]["status"], "expired")
         await self.post("catalog", status=502, label="A")
 
-    async def test_demo_proxy_settings_are_temporary_and_never_proxy_loopback(self):
+    async def test_proxy_settings_never_proxy_loopback(self):
         form = dict(action="network")
         await self.post("config", status=400, **form, useProxy=True)
         await self.post("config", **form, useProxy=True, proxy="http://localhost:9999")
         view = await (await self.client.get("/api/config")).json()
         self.assertTrue(view["useProxy"] and view["hasProxy"])
-        self.assertFalse(self.path.exists())
         with patch("eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
             self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
             catalog = await self.post("catalog", label="林同学", profileId="general")
@@ -118,7 +122,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with TestClient(TestServer(make_app(self.path))) as client:
                 async with client.get("/api/config") as response:
                     config = await response.json()
-                    self.assertFalse(config["demo"])
+                    self.assertEqual(config["origin"], "https://jw.shiep.edu.cn")
                     self.assertEqual(config["accounts"], [])
                 for name in (
                     "",
@@ -229,8 +233,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             again = (await self.event(events, "finished"))["run"]
         self.assertEqual(again["courses"][0]["status"], "already")
 
-    async def test_demo_transient_failure_does_not_consume_a_seat(self):
-        self.demo_random.return_value = 0
+    async def test_transient_failure_does_not_consume_a_seat(self):
+        self.random.return_value = 0
         await self.post(
             "config",
             action="plan",
@@ -243,14 +247,14 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run["courses"][0]["receipts"], ["unavailable", "selected"])
         self.assertEqual((await self.post("check"))["g2"]["enrolled"], 23)
 
-    async def test_demo_releases_one_seat_shared_by_both_accounts(self):
+    async def test_releases_one_seat_shared_by_both_accounts(self):
         labels = ["林同学", "陈同学"]
         await self.post(
             "config",
             action="plan",
             edits=[{"label": label, "profileId": "major", "course_ids": ["m2"]} for label in labels],
         )
-        with patch("demo.mock_eams.uniform", return_value=0):
+        with patch("simulator.server.uniform", return_value=0):
             await self.post("runs", status=201, labels=labels[:1])
             async with self.client.get("/api/events") as events:
                 first = (await self.event(events, "finished"))["run"]

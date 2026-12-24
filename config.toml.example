@@ -1,3 +1,6 @@
+# Registrar server. Omit this line to use the university server.
+EAMS_ORIGIN = "https://jw.shiep.edu.cn"
+
 # Proxy Configuration
 USE_PROXY = false  # Set to true to enable SOCKS5 proxy globally
 

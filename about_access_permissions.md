@@ -34,4 +34,4 @@ The browser sends a configuration revision, selected account labels and the chos
 
 The browser subscribes to server-sent events. A new connection receives a snapshot, then changes to individual courses. The service retains the last run, up to 160 log lines and the latest 24 receipts per course, with the total attempt count. Slow connections receive a fresh snapshot when the pending event queue fills. Closing a browser tab does not cancel a job.
 
-The demo runs the same code with a temporary TOML file and a local HTTP service from [demo/mock_eams.py](demo/mock_eams.py). Its sample responses cover success, duplicate selection, missing counts, full courses and a transient failure. Live behavior still depends on the campus network, login state and the university's current responses.
+The simulator can launch the unmodified application with a temporary TOML file and a local HTTP service from [simulator/server.py](simulator/server.py). Its sample responses cover success, duplicate selection, missing counts, full courses and a transient failure. Live behavior still depends on the campus network, login state and the university's current responses.

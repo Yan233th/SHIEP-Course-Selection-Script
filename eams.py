@@ -10,7 +10,7 @@ from http.cookies import CookieError
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
 
-from config import DEFAULT_ORIGIN, eams_origin, inquiry_settings, request_headers
+from config import eams_origin, inquiry_settings, is_loopback, request_headers
 from course_data import course_info, parse_course_json, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
@@ -87,8 +87,7 @@ class Registrar:
         if not cookies or not cookies.get("JSESSIONID") or not cookies.get("SERVERNAME"):
             raise EamsError("missing", "Enter JSESSIONID and SERVERNAME")
         connector = None
-        # The loopback registrar must remain local even when previewing proxy settings.
-        if self.origin == DEFAULT_ORIGIN and self.config.get("USE_PROXY"):
+        if self.config.get("USE_PROXY") and not is_loopback(self.origin):
             try:
                 connector = ProxyConnector.from_url(self.config["proxies"]["all"])
             except (KeyError, TypeError, ValueError) as exc:

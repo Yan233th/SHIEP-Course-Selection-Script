@@ -2,13 +2,11 @@
 
 import asyncio
 import re
-import tempfile
 from pathlib import Path
 
 from aiohttp import web
 
 from config import ConfigError, field, require
-from config_loader import write_config
 from course_data import profile_ids
 from eams import EamsError, catalog, fetch_enrollments, validate_account
 from webui.runs import Runs
@@ -65,16 +63,6 @@ class Interface:
         self.titles = {}
         self.revision = None
         self.query_lock = asyncio.Lock()
-
-    async def demo(self, app):
-        from aiohttp.test_utils import TestServer
-        from demo.mock_eams import demo_config, make_target
-
-        with tempfile.TemporaryDirectory() as directory:
-            async with TestServer(make_target(), host="127.0.0.1") as target:
-                self.settings = Settings(Path(directory) / "config.toml", demo=True)
-                write_config(self.settings.path, demo_config(str(target.make_url("/")).rstrip("/")))
-                yield
 
     def require_idle(self):
         if self.runs.busy:
@@ -178,11 +166,9 @@ async def asset(request):
     return web.FileResponse(STATIC / (request.match_info.get("name") or "index.html"))
 
 
-def make_app(path=Path("config.toml"), *, demo=False):
+def make_app(path=Path("config.toml")):
     ui = Interface(path)
     app = web.Application(middlewares=[local_requests])
-    if demo:
-        app.cleanup_ctx.append(ui.demo)
     app.on_response_prepare.append(headers)
     app.on_shutdown.append(ui.runs.shutdown)
     app.add_routes(
@@ -201,10 +187,9 @@ def make_app(path=Path("config.toml"), *, demo=False):
     return app
 
 
-def serve(*, demo, port):
-    print("Local demo · Temporary settings" if demo else "University registrar · config.toml")
+def serve(*, port):
     web.run_app(
-        make_app(demo=demo),
+        make_app(),
         host="127.0.0.1",
         port=port,
         handler_cancellation=True,

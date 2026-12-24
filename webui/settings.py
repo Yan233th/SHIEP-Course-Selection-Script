@@ -4,10 +4,10 @@ from hashlib import sha256
 from urllib.parse import urlsplit
 
 from config import (
-    DEFAULT_ORIGIN,
     DEFAULT_PROJECT_ID,
     ConfigError,
     cookie_value,
+    eams_origin,
     field,
     identifier,
     identifiers,
@@ -47,6 +47,7 @@ def account_view(user):
 
 def public_config(config):
     return {
+        "origin": eams_origin(config),
         "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
         "inquiry": inquiry_settings(config),
         "useProxy": config.get("USE_PROXY", False),
@@ -158,9 +159,8 @@ def apply_edit(config, data):
 
 
 class Settings:
-    def __init__(self, path, *, demo=False):
+    def __init__(self, path):
         self.path = path
-        self.demo = demo
 
     def read(self, revision=None):
         try:
@@ -175,16 +175,12 @@ class Settings:
             raise StaleConfig("Settings changed elsewhere. Reload the page and try again")
         try:
             config = parse_config(raw)
-            require(
-                self.demo or config.get("EAMS_ORIGIN", DEFAULT_ORIGIN) == DEFAULT_ORIGIN,
-                "Live mode requires the university registrar URL",
-            )
             view = public_config(config)
         except ConfigError as exc:
             raise ConfigError(f"Check config.toml. {exc}") from exc
         except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
             raise ConfigError("Invalid config.toml. The original file is unchanged") from exc
-        return config, {**view, "revision": version, "demo": self.demo}
+        return config, {**view, "revision": version}
 
     def save(self, data):
         config, _ = self.read(field(data.get("revision")))

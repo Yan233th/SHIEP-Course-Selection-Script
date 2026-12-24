@@ -247,25 +247,16 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, discard
     });
   }
 
-  function loadDemo() {
-    if (!state.config.demo || !state.connected || $('courses-page').hidden || state.busy || running()) return;
-    const catalog = state.catalogs.get(state.account?.label);
-    const missing = filteredProfiles().filter(table => !catalog?.has(table.profileId));
-    if (missing.length) query(missing);
-  }
-
   account.onchange = () => {
     state.account = state.config.accounts[account.selectedIndex];
     populateProfiles();
     notice('catalog-status');
     redraw();
-    loadDemo();
   };
   profile.onchange = () => {
     notice('catalog-status');
     drawResults();
     sync();
-    loadDemo();
   };
   search.oninput = () => drawResults();
   $('available').onchange = () => drawResults();
@@ -301,14 +292,14 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, discard
   $('review').onclick = review;
   $('save').onclick = () => task('plan-status', 'Saving…', async () => {
     await savePlan();
-    notice('plan-status', state.config.demo ? 'Demo plan saved' : 'Saved to config.toml');
+    notice('plan-status', 'Plan saved');
   });
   $('discard').onclick = () => {
     if (confirm('Discard unsaved plan changes for all accounts?')) discard();
   };
 
   return {
-    sync, redraw, loadDemo,
+    sync, redraw,
     render() {
       const accounts = state.config.accounts;
       account.replaceChildren(...accounts.map(u => new Option(u.label, u.label)));
