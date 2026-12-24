@@ -26,6 +26,8 @@ Keep **Fetch** next to **Add table** in the account editor. Append missing rows 
 
 At 840px and narrower, stack the columns and provide **View plan** to jump to the course plan. On the board, move table headings above their courses. Wrap the list and keep each course on one line.
 
+Show one board strip per plan entry. A fallback group uses the same strip as its active choice changes. Keep the current position below it and show every choice in the details. Check seats for every option. When their credit values differ, show a range for the plan.
+
 ## Controls and feedback
 
 Use a filled navy button for the main action in a group, outlines for secondary actions and text buttons for **Verify** and **Edit**. Reserve red actions for **Stop run** and **Delete account**.

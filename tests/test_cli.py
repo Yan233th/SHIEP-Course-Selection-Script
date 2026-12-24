@@ -42,6 +42,20 @@ async def cli(directory, option, answers=""):
 
 
 class CliTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inspect_all_choices_but_select_only_one(self):
+        target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = sample_config(str(target.make_url("/")).rstrip("/"))
+        config["USER_CONFIGS"][0]["tables"][0]["course_ids"] = [["g4", "g2", "g1"], "g5"]
+        (directory / "config.toml").write_text(tomli_w.dumps(config))
+        self.assertIn("Total checked: 4", await cli(directory, "--check"))
+        output = await cli(directory, "--start")
+        self.assertIn("Course ID g4: Course full. Trying g2 next", output)
+        self.assertIn("Course ID g2: Selection Succeeded!", output)
+        self.assertIn("Course ID g5: Selection Succeeded!", output)
+        self.assertNotIn("Course ID g1:", output)
+        self.assertIn("No failed course selections.", output)
+
     async def test_read_only_workflow(self):
         target = await self.enterAsyncContext(TestServer(make_target(randomize=False)))
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -41,6 +41,29 @@ def identifiers(values):
     return result
 
 
+def lesson_ids(plan):
+    for entry in plan:
+        if isinstance(entry, list):
+            yield from entry
+        else:
+            yield entry
+
+
+def course_plan(values):
+    """Normalize lesson IDs while preserving the order and boundaries of fallback groups."""
+    require(isinstance(values, list), "Expected a list of course IDs")
+    plan = []
+    for value in values:
+        if isinstance(value, list):
+            require(len(value) >= 2, "A fallback group needs at least two choices")
+            plan.append(identifiers(value))
+        else:
+            plan.append(identifier(value))
+    ids = list(lesson_ids(plan))
+    require(len(ids) == len(set(ids)), "Each course may appear only once per table")
+    return plan
+
+
 def cookie_value(key, value):
     value = field(value, optional=True)
     require(value.isascii() and not re.search(r'[\s;,"]', value), f"Enter only the value of {key}")
@@ -78,7 +101,7 @@ def validate_config(config):
         identifiers([t.get("profileId") for t in tables])
         for table in tables:
             field(table.get("name", ""), optional=True)
-            identifiers(table.get("course_ids", []))
+            course_plan(table.get("course_ids", []))
     require(len({u["label"] for u in users}) == len(users), "Account names must be unique")
     inquiry = inquiry_settings(config)
     field(inquiry["account"], optional=True)

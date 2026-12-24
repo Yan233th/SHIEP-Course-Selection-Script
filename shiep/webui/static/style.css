@@ -143,6 +143,8 @@ nav a:hover { color: var(--blue); }
 aside { align-self: start; scroll-margin-top: 16px; }
 #selected h3 { margin-top: 14px; font-size: 13px; color: var(--muted); font-weight: 500; }
 #selected li { padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.fallback-group .plan-course { margin-left: 4px; padding: 6px 0 2px 12px; border-left: 2px solid var(--rule); }
+.fallback-group > .item-head strong { font-size: 13px; color: var(--muted); }
 .item-head { gap: 8px; justify-content: space-between; }
 .item-head strong { font-size: 15px; }
 .item-head .buttons { gap: 2px; flex: none; }
@@ -195,6 +197,8 @@ dialog form > .buttons { margin-top: 24px; }
 .table-row h3 { padding-top: 7px; }
 .course-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 10px; }
 .course-cell { min-width: 0; }
+.choice-position { margin: 3px 12px 0; font-size: 12px; }
+.choice-position ~ .course-detail[popover] { --clearance: 40px; }
 .course-strip {
   display: flex;
   width: 100%;
@@ -222,14 +226,15 @@ dialog form > .buttons { margin-top: 24px; }
 .detail-context { padding-top: 9px; border-top: 1px solid var(--rule); color: var(--muted); }
 .course-detail:not([popover]) { padding: 10px 4px; }
 .course-detail[popover] {
+  --clearance: 18px;
   inset: auto;
   position-area: top;
   position-try-fallbacks: flip-block;
   position-visibility: anchors-visible;
-  margin: 18px 12px;
+  margin: var(--clearance) 12px;
   width: min(380px, 100% - 24px);
   /* Try the other side before shrinking below half the space around a 38px strip. */
-  max-height: max(100% - 36px, 50dvh - 56px);
+  max-height: calc(max(100%, 50dvh - 20px) - 2 * var(--clearance));
   padding: 16px 20px;
 }
 [data-tone=waiting] { --signal: #a4a8aa; }

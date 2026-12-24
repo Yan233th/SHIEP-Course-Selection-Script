@@ -1,4 +1,5 @@
-import {$, api, capacity, countLabel, coursesFor, creditLabel, el, meta, notice, running, state} from './common.js';
+import {$, activeChoice, api, capacity, choicesFor, countLabel, coursesFor, creditLabel, el,
+        meta, notice, running, state} from './common.js';
 
 const states = {running: 'Running', stopping: 'Stopping', stopped: 'Stopped', finished: 'Finished', error: 'Run failed'};
 const tones = {
@@ -28,6 +29,12 @@ function attemptOffset(item) {
   return item.attempts - item.receipts.length - Number(item.status === 'sending');
 }
 
+function choiceNumber(item, attempt) {
+  if (!item.choices) return '';
+  const index = item.previous.findIndex(([end]) => end >= attempt);
+  return 'Choice ' + (index < 0 ? item.previous.length + 1 : index + 1);
+}
+
 function detailLine(left, right, className = '') {
   const line = el('p', className ? 'detail-line ' + className : 'detail-line');
   if (left) line.append(el('span', '', left));
@@ -48,11 +55,12 @@ function runResult(item) {
   while (end > 0) {
     const code = receipts[end - 1];
     let start = end - 1;
-    while (start > 0 && receipts[start - 1] === code) start--;
+    const choice = choiceNumber(item, offset + end);
+    while (start > 0 && receipts[start - 1] === code && choiceNumber(item, offset + start) === choice) start--;
     const range = start + 1 === end ? offset + end : (offset + start + 1) + '–' + (offset + end);
     const latest = current && end === receipts.length;
     result.append(detailLine(latest ? item.message : outcomes[code] ?? 'Failed',
-      '#' + range, latest ? 'current' : 'note'));
+      meta(choice, '#' + range), latest ? 'current' : 'note'));
     end = start;
   }
   if (offset > 0) result.append(el('p', 'note', 'Showing the last ' + receipts.length + ' results'));
@@ -61,18 +69,28 @@ function runResult(item) {
 
 function detailResult(item) {
   if (item.status) return runResult(item);
-  const {left, count} = capacity(item);
+  const {left, count} = capacity(activeChoice(item));
   const seats = left === null ? 'Seats unknown' : left ? countLabel(left, 'seat') + ' left' : 'Course full';
   return detailLine(seats, count, 'detail-result current');
 }
 
 function renderDetail(panel, item) {
-  const info = meta(item.teacher, item.type, creditLabel(item.credits));
-  const title = el('strong', '', item.name || 'Course ID ' + item.id);
+  const current = activeChoice(item);
+  const info = meta(current.teacher, current.type, creditLabel(current.credits));
+  const title = el('strong', '', current.name || 'Course ID ' + current.id);
   const context = detailLine(meta(item.label, item.table || item.profileId),
-    item.name ? 'Course ID ' + item.id : '', 'detail-context');
+    current.name ? 'Course ID ' + current.id : '', 'detail-context');
   panel.replaceChildren(title);
-  if (info || item.no) panel.append(detailLine(info, item.no && 'Course no. ' + item.no));
+  if (info || current.no) panel.append(detailLine(info, current.no && 'Course no. ' + current.no));
+  if (item.choices) {
+    item.choices.forEach((choice, index) => {
+      const result = item.previous?.[index]?.[1];
+      const status = !item.status ? capacity(choice).text : choice === current ? outcomes[item.status] ?? 'Current'
+        : result ? outcomes[result] : 'Not submitted';
+      panel.append(detailLine((index + 1) + '. ' + meta(choice.name, choice.teacher, choice.id),
+        status, choice === current ? 'current' : 'note'));
+    });
+  }
   panel.append(detailResult(item), context);
 }
 
@@ -120,12 +138,20 @@ function closeDetail(nextFocus = null) {
 }
 
 function paint(item) {
-  const {cell, strip, panel, dots} = cells.get(item);
+  const {cell, strip, panel, dots, position} = cells.get(item);
+  const course = activeChoice(item);
+  if (strip.dataset.id !== course.id) {
+    strip.dataset.id = course.id;
+    strip.firstChild.textContent = course.name || 'ID ' + course.id;
+    strip.lastChild.textContent = course.teacher ?? '';
+    if (position) position.textContent = 'Choice ' + ((item.previous?.length ?? 0) + 1) + ' of ' + item.choices.length;
+  }
   cell.dataset.tone = tone(item.status ?? 'queued');
-  const result = item.status ? meta(item.message, attemptCount(item)) : capacity(item).text;
-  strip.setAttribute('aria-label', meta(item.name || 'Course ID ' + item.id, item.teacher, result));
+  const result = item.status ? meta(item.message, attemptCount(item)) : capacity(course).text;
+  strip.setAttribute('aria-label', meta(course.name || 'Course ID ' + course.id, course.teacher, position?.textContent, result));
   if (anchored ? panel.matches(':popover-open') : !panel.hidden) {
-    panel.querySelector('.detail-result').replaceWith(detailResult(item));
+    if (position) renderDetail(panel, item);
+    else panel.querySelector('.detail-result').replaceWith(detailResult(item));
   }
   if (!dots || (item.status === 'sending' && dots.childElementCount)) return;
   const offset = attemptOffset(item);
@@ -134,7 +160,7 @@ function paint(item) {
   item.receipts.forEach((code, i) => {
     const dot = el('i');
     dot.dataset.tone = receiptTone(code);
-    dot.title = 'Attempt ' + (offset + i + 1) + ' · ' + (outcomes[code] ?? 'Failed');
+    dot.title = meta(choiceNumber(item, offset + i + 1), 'Attempt ' + (offset + i + 1), outcomes[code] ?? 'Failed');
     dots.append(dot);
   });
 }
@@ -186,8 +212,10 @@ function buildBoard(container, courses, live) {
       const list = el('ul', 'course-list');
       for (const item of rows) {
         const cell = el('li', 'course-cell'), strip = el('button', 'course-strip');
-        strip.append(el('strong', '', item.name || 'ID ' + item.id), el('span', 'teacher', item.teacher ?? ''));
+        strip.append(el('strong'), el('span', 'teacher'));
         cell.append(strip);
+        const position = item.choices ? el('p', 'choice-position note') : null;
+        if (position) cell.append(position);
         const dots = live ? el('span', 'attempts') : null;
         if (dots) {
           dots.setAttribute('aria-hidden', 'true');
@@ -195,7 +223,7 @@ function buildBoard(container, courses, live) {
         }
         const panel = courseDetail(strip, item);
         cell.append(panel);
-        cells.set(item, {cell, strip, panel, dots});
+        cells.set(item, {cell, strip, panel, dots, position});
         paint(item);
         list.append(cell);
       }
@@ -241,13 +269,22 @@ function updateSelection() {
   const missing = state.config.accounts.filter(a => selected.has(a.label) && !a.configured);
   $('missing').hidden = !missing.length;
   $('missing-users').textContent = missing.map(a => a.label).join(', ');
+  updateMode();
   sync();
 }
 
 function updateMode() {
-  $('mode-help').textContent = $('endless').checked
-    ? 'Wait for enrollment to open and retry full courses.'
-    : 'Try each table in turn. Full courses won’t be retried.';
+  const endless = $('endless').checked;
+  const help = $('mode-help');
+  if (chosen().some(item => item.choices)) {
+    help.textContent = endless
+      ? 'Wait for opening and seats. Only conflicts or restrictions move to the next choice.'
+      : 'Try the next choice if a course is full, conflicts or has a restriction.';
+  } else {
+    help.textContent = endless
+      ? 'Wait for enrollment to open and retry full courses.'
+      : 'Try each table in turn. Full courses won’t be retried.';
+  }
 }
 
 function showPreview(scope) {
@@ -264,7 +301,6 @@ function showPreview(scope) {
   }
   buildBoard($('preview'), plans, false);
   updateSelection();
-  updateMode();
 }
 
 function report(items, node) {
@@ -326,7 +362,7 @@ function showLive() {
   $('live').hidden = false;
   $('run-state').textContent = states[run.state];
   updateLegend();
-  $('run-time').textContent = meta(run.origin !== state.config?.origin && run.origin, run.endless ? 'Keep trying' : 'Standard run',
+  $('run-time').textContent = meta(run.origin !== state.config?.origin ? run.origin : '', run.endless ? 'Keep trying' : 'Standard run',
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ''));
   notice('run-message', run.state === 'error' ? 'Run failed. Check the university portal.' : '', 'error');
   summary();
@@ -334,7 +370,10 @@ function showLive() {
 }
 
 function showCheck() {
-  const courses = chosen();
+  const courses = chosen().flatMap(item => choicesFor(item).map((choice, index) => ({
+    label: item.label, table: item.table, ...choice,
+    position: item.choices ? 'Choice ' + (index + 1) + ' of ' + item.choices.length : '',
+  })));
   let available = 0, full = 0;
   $('check-results').replaceChildren(...courses.map(item => {
     const seats = capacity(item);
@@ -344,7 +383,7 @@ function showCheck() {
     const course = el('div', 'check-course');
     course.append(el('strong', '', item.name || 'Course ID ' + item.id));
     if (item.teacher) course.append(el('span', '', item.teacher));
-    row.append(course, el('span', 'note', meta(item.label, item.table, item.name && 'ID ' + item.id)),
+    row.append(course, el('span', 'note', meta(item.label, item.table, item.position, item.name && 'ID ' + item.id)),
       el('span', 'note', seats.count), el('span', '', seats.text));
     return row;
   }));

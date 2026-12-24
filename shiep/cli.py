@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tqdm.asyncio import tqdm
 
-from shiep.config import parse_config
+from shiep.config import lesson_ids, parse_config
 from shiep.course_data import filter_courses
 from shiep.eams import EamsError, catalog, fetch_enrollments, validate_account
 from shiep.selection import PENDING, SUCCESS, Selection
@@ -90,7 +90,7 @@ async def check():
     totals = {"Available": 0, "Unavailable": 0, "Unknown": 0}
     for user in config.get("USER_CONFIGS", []):
         for table in user.get("tables", []):
-            for course_id in table.get("course_ids", []):
+            for course_id in lesson_ids(table.get("course_ids", [])):
                 seats = enrollments.get(str(course_id))
                 if seats is None or None in seats.values():
                     status = "Unknown"
@@ -186,9 +186,13 @@ async def inquire():
 
 
 def print_update(item):
-    prefix = f"User {item.label} ({item.profile}) - Course ID {item.course_id}:"
+    prefix = f"User {item.label} ({item.profile}) - Course ID"
     if item.status == "sending":
         return
+    if item.status == "queued":
+        print(prefix, item.message)
+        return
+    prefix += f" {item.course_id}:"
     if item.status == "selected":
         print(prefix, "Selection Succeeded!")
     elif item.status == "already":

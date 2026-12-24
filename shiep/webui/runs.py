@@ -21,6 +21,8 @@ def timestamp():
 
 def progress(item):
     return {
+        "id": item.course_id,
+        "previous": item.previous.copy(),
         "status": item.status,
         "message": item.message,
         "attempts": item.attempts,
@@ -59,14 +61,13 @@ class Runs:
             )
             profiles = {str(t["profileId"]): t.get("name", "") for t in user["tables"]}
             for item in plan:
-                title = title_for(item.label, item.profile, item.course_id)
+                choices = [{"id": cid, **title_for(item.label, item.profile, cid)} for cid in item.choices]
                 courses.append(
                     {
                         "label": item.label,
                         "profileId": item.profile,
                         "table": profiles[item.profile],
-                        "id": item.course_id,
-                        **title,
+                        **(choices[0] if len(choices) == 1 else {"choices": choices}),
                         **progress(item),
                     }
                 )
@@ -96,7 +97,8 @@ class Runs:
             line = None
             if item.status != "sending":
                 time = datetime.now().strftime("%H:%M:%S")
-                line = f"{time}  {item.label} / {item.profile} / {item.course_id}  {item.message}"
+                result = item.message if item.status == "queued" else f"{item.course_id}  {item.message}"
+                line = f"{time}  {item.label} / {item.profile} / {result}"
                 run["log"].append(line)
                 del run["log"][:-LOG_LIMIT]
             self.publish({"runId": run["id"], "index": index, "patch": patch, "line": line})

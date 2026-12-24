@@ -193,7 +193,7 @@ class Selection:
                     item.defer(queue, now() + min(30, 2 ** min(attempts, 5)))
                     self.update(item, "retry", "Course full. Waiting for a seat", receipt)
                 elif sending and not self.stop.is_set() and item.advance(code):
-                    self.update(item, "queued", f"{course_id}: {exc}. Trying next choice", receipt)
+                    self.update(item, "queued", f"{course_id}: {exc}. Trying {item.course_id} next", receipt)
                 else:
                     queue.remove(item)
                     self.update(item, code, str(exc), receipt)

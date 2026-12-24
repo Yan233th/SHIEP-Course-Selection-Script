@@ -1,4 +1,4 @@
-import {$, api, hasInquiry, notice, running, state} from './common.js';
+import {$, api, choicesFor, hasInquiry, notice, running, state} from './common.js';
 import {initCatalog} from './catalog.js';
 import {initSettings} from './settings.js';
 import {initBoard} from './board.js';
@@ -117,7 +117,7 @@ const board = initBoard({
     sync();
     if (ended && hasInquiry()) {
       for (const course of state.run?.courses ?? []) {
-        if (course.attempts) delete state.counts[course.id];
+        if (course.attempts) for (const choice of choicesFor(course)) delete state.counts[choice.id];
       }
       catalog.redraw(false);
       notice('catalog-status', 'Run complete. Choose “Refresh seats” to get current counts.');

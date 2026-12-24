@@ -205,7 +205,7 @@ export function initSettings({task, save, savePlan}) {
     const lost = editing?.tables?.filter(t =>
       t.course_ids.length && !data.tables.some(row => row.profileId === t.profileId));
     if (lost?.length) {
-      const count = lost.reduce((sum, t) => sum + t.course_ids.length, 0);
+      const count = lost.reduce((sum, t) => sum + t.course_ids.flat().length, 0);
       if (!confirm('This will remove ' + countLabel(count, 'course') + ' from the plan. Save changes?')) return;
       data.confirmRemoval = true;
     }

@@ -37,12 +37,16 @@ export const hasInquiry = () => !!(state.config.inquiry.account && state.config.
 // Saving settings replaces the config objects while drafts stay in this tab.
 export const tableKey = (table, account = state.account) => JSON.stringify([account.label, table.profileId]);
 export const ids = (table, account) => state.edits.get(tableKey(table, account))?.course_ids ?? table.course_ids;
+export const choicesFor = item => item.choices ?? [item];
+export const activeChoice = item => item.choices?.[item.previous?.length ?? 0] ?? item;
 
 export function coursesFor(account) {
-  return account.tables.flatMap(table => ids(table, account).map(id => {
+  return account.tables.flatMap(table => ids(table, account).map(entry => {
     const profileId = table.profileId;
-    const row = state.catalogs.get(account.label)?.get(profileId)?.get(id) ?? table.details[id];
-    return {label: account.label, profileId, table: tableName(table), id, ...row};
+    const rows = state.catalogs.get(account.label)?.get(profileId);
+    const lesson = id => ({id, ...(rows?.get(id) ?? table.details[id])});
+    const course = Array.isArray(entry) ? {choices: entry.map(lesson)} : lesson(entry);
+    return {label: account.label, profileId, table: tableName(table), ...course};
   }));
 }
 

@@ -124,7 +124,10 @@ class SettingsTests(unittest.TestCase):
     def test_bad_plan_is_atomic(self):
         self.create()
         before = self.path.read_bytes()
-        for bad in (["x", "x"], ["\na"], ["id:true:0"], [{}], "123"):
+        for bad in (
+            ["x", "x"], ["\na"], ["id:true:0"], [{}], "123",
+            [[]], [["x"]], [["x", ["y", "z"]]], ["1", [1, 2]], [["a", "b"], ["c", "a"]],
+        ):
             with self.assertRaises(ConfigError):
                 self.save(
                     action="plan",

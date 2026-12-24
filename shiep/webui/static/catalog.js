@@ -1,4 +1,4 @@
-import {$, api, button, capacity, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
+import {$, api, button, capacity, choicesFor, countLabel, coursesFor, creditLabel, el, ids, meta, notice,
         running, splitIds, state, tableKey, tableName} from './common.js';
 
 const PAGE_SIZE = 40;
@@ -69,9 +69,9 @@ function exportCSV() {
 }
 
 function syncActions() {
+  const planned = new Map(profiles().map(table => [table.profileId, new Set(ids(table).flat())]));
   for (const node of $('results').querySelectorAll('.action')) {
-    const table = tableFor(node.dataset.profile);
-    const added = table && ids(table).includes(node.dataset.id);
+    const added = planned.get(node.dataset.profile)?.has(node.dataset.id);
     node.textContent = added ? 'Added' : 'Add';
     node.setAttribute('aria-pressed', String(!!added));
     node.setAttribute('aria-label', (added ? 'Remove from plan, ' : 'Add to plan, ') + node.dataset.description);
@@ -168,48 +168,76 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
   function edit(table, values) {
     if (state.busy || running()) return;
     const key = tableKey(table);
-    if (values.join() === table.course_ids.join()) state.edits.delete(key);
+    if (JSON.stringify(values) === JSON.stringify(table.course_ids)) state.edits.delete(key);
     else state.edits.set(key, {label: state.account.label, profileId: table.profileId, course_ids: values});
     drawSelected();
     edited();
   }
 
-  function move(table, index, offset) {
-    const values = ids(table).slice();
-    const [item] = values.splice(index, 1);
-    if (offset !== null) values.splice(index + offset, 0, item);
-    edit(table, values);
-    const group = Array.from($('selected').children).find(node => node.dataset.profile === table.profileId);
-    const position = Math.min(index + (offset ?? 0), values.length - 1);
-    const controls = group?.querySelectorAll('li')[position]?.querySelectorAll('button');
+  function move(table, row, offset, choice = null) {
+    const plan = ids(table).slice();
+    const items = choice === null ? plan : plan[row].slice();
+    const index = choice ?? row;
+    const [item] = items.splice(index, 1);
+    if (offset !== null) items.splice(index + offset, 0, item);
+    if (choice !== null) plan[row] = items.length === 1 ? items[0] : items;
+    edit(table, plan);
+    const list = Array.from($('selected').children).find(node => node.dataset.profile === table.profileId);
+    const position = Math.min(index + (offset ?? 0), items.length - 1);
+    const entry = list?.querySelectorAll('li')[choice === null ? position : row];
+    const head = choice === null || items.length === 1 ? 0 : position + 1;
+    const controls = entry?.querySelectorAll('.item-head')[head]?.querySelectorAll('button');
     const target = controls?.[offset === null ? 2 : offset < 0 ? 0 : 1];
     (target && !target.disabled ? target : controls?.[2] ?? $('add-ids')).focus();
+  }
+
+  function itemHead(title, description, index, length, change) {
+    const head = el('div', 'item-head'), actions = el('div', 'buttons');
+    const up = button('↑', 'Move up, ' + description, () => change(-1));
+    const down = button('↓', 'Move down, ' + description, () => change(1));
+    up.disabled = index === 0;
+    down.disabled = index === length - 1;
+    actions.append(up, down, button('×', 'Remove ' + description, () => change(null)));
+    head.append(el('strong', '', title), actions);
+    return head;
   }
 
   function drawSelected() {
     const courses = state.account ? coursesFor(state.account) : [];
     $('selected').replaceChildren();
-    let credits = 0, unknown = 0;
+    let low = 0, high = 0, unknown = 0;
     for (const table of state.account?.tables ?? []) {
-      if (!ids(table).length) continue;
+      const plan = ids(table);
+      if (!plan.length) continue;
       const group = el('section'), list = el('ul');
       group.dataset.profile = table.profileId;
       group.append(el('h3', '', tableName(table)), list);
-      courses.filter(c => c.profileId === table.profileId).forEach((course, i) => {
-        const title = course.name || 'ID ' + course.id;
-        const id = course.name ? 'ID ' + course.id : '';
-        const description = meta(title, course.teacher, id);
-        const row = el('li'), head = el('div', 'item-head'), actions = el('div', 'buttons');
-        const up = button('↑', 'Move up, ' + description, () => move(table, i, -1));
-        const down = button('↓', 'Move down, ' + description, () => move(table, i, 1));
-        up.disabled = i === 0;
-        down.disabled = i === ids(table).length - 1;
-        actions.append(up, down, button('×', 'Remove ' + description, () => move(table, i, null)));
-        head.append(el('strong', '', title), actions);
-        row.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
+      courses.filter(c => c.profileId === table.profileId).forEach((item, i) => {
+        const row = el('li');
+        const options = choicesFor(item);
+        if (item.choices) {
+          row.className = 'fallback-group';
+          const title = 'Choose one of ' + options.length;
+          row.append(itemHead(title, title + ' in ' + tableName(table), i, plan.length,
+            offset => move(table, i, offset)));
+        }
+        options.forEach((course, j) => {
+          const title = course.name || 'ID ' + course.id;
+          const id = course.name ? 'ID ' + course.id : '';
+          const description = meta(title, course.teacher, id);
+          const block = el('div', 'plan-course');
+          const head = item.choices
+            ? itemHead((j + 1) + '. ' + title, description, j, options.length, offset => move(table, i, offset, j))
+            : itemHead(title, description, i, plan.length, offset => move(table, i, offset));
+          block.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
+          row.append(block);
+        });
         list.append(row);
-        if (course.credits != null && Number.isFinite(+course.credits)) credits += Number(course.credits);
-        else unknown++;
+        const credits = options.map(c => c.credits == null ? NaN : Number(c.credits));
+        if (credits.every(Number.isFinite)) {
+          low += Math.min(...credits);
+          high += Math.max(...credits);
+        } else unknown++;
       });
       $('selected').append(group);
     }
@@ -219,7 +247,8 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     $('selection-empty').textContent = !state.account ? 'Add an account first.'
       : !state.account.tables.length ? 'This account has no tables.'
       : 'Add courses from the catalog or enter their IDs.';
-    $('total').textContent = unknown ? '—' : Number(credits.toFixed(2));
+    const total = Number(low.toFixed(2)), maximum = Number(high.toFixed(2));
+    $('total').textContent = unknown ? '—' : total === maximum ? total : total + '–' + maximum;
     $('total').title = unknown ? 'Credits unavailable for ' + countLabel(unknown, 'course') : '';
     const dirty = state.edits.size;
     notice('plan-status', dirty ? 'Saving updates ' + countLabel(dirty, 'table') + ' across all accounts.' : '');
@@ -271,7 +300,16 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     const {id, profile} = event.target.dataset;
     const table = tableFor(profile);
     const current = ids(table);
-    edit(table, current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
+    const index = current.findIndex(entry => Array.isArray(entry) ? entry.includes(id) : entry === id);
+    if (index < 0) edit(table, [...current, id]);
+    else {
+      const plan = current.slice();
+      if (Array.isArray(plan[index])) {
+        const remaining = plan[index].filter(value => value !== id);
+        plan[index] = remaining.length === 1 ? remaining[0] : remaining;
+      } else plan.splice(index, 1);
+      edit(table, plan);
+    }
   };
   $('add-ids').onclick = openIds;
   $('ids-form').onsubmit = event => {
@@ -281,7 +319,8 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     if (!values.length || !values.every(v => /^[a-zA-Z0-9_.-]+$/.test(v))) {
       return notice('ids-status', 'Enter valid course IDs.', 'error');
     }
-    const combined = [...new Set([...ids(table), ...values])];
+    const existing = new Set(ids(table).flat());
+    const combined = [...ids(table), ...values.filter(id => !existing.has(id))];
     if (combined.length === ids(table).length) return notice('ids-status', 'Already in your plan.');
     edit(table, combined);
     $('ids-dialog').close();

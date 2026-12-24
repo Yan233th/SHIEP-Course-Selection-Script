@@ -239,6 +239,30 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         error = await self.post("check", status=502)
         self.assertIn("Session expired", error)
 
+    async def test_fallbacks_keep_all_titles_but_count_as_one_submission_goal(self):
+        await self.post("catalog", label="林同学", profileId="general")
+        ids = [["g4", "g2", "g1"]]
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": ids}
+        ])
+        view = await (await self.client.get("/api/config")).json()
+        table = view["accounts"][0]["tables"][0]
+        self.assertEqual(table["course_ids"], ids)
+        self.assertEqual(set(table["details"]), set(ids[0]))
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            run = (await self.event(events, "finished"))["run"]
+        group, = run["courses"]
+        self.assertEqual((group["id"], group["status"]), ("g2", "selected"))
+        self.assertEqual(group["previous"], [[1, "full"]])
+        self.assertEqual(group["receipts"], ["full", "selected"])
+        self.assertIn("general / g4: Course full. Trying g2 next", run["log"][0])
+        self.assertIn("general / g2  Enrolled", run["log"][1])
+        self.assertEqual(group["choices"][1]["teacher"], "周遥")
+        counts = await self.post("check")
+        self.assertEqual(counts["g1"]["enrolled"], 34)
+        self.assertEqual(counts["g2"]["enrolled"], 23)
+
     async def test_multi_account_run_retry_reconnect_and_repeat(self):
         await self.post("catalog", label="林同学")
         await self.post(

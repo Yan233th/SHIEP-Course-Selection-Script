@@ -20,7 +20,7 @@ profileId = "114514"
 name = "General electives"  # Optional display name
 course_ids = [
   "COURSEID_A1",
-  "COURSEID_A2",
+  ["COURSEID_A2", "COURSEID_A3"],  # Choose at most one, in order
 ]
 
 [[USER_CONFIGS.tables]]

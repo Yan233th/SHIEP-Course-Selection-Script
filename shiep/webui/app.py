@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from shiep.config import ConfigError, field, require
+from shiep.config import ConfigError, field, lesson_ids, require
 from shiep.course_data import profile_ids
 from shiep.eams import EamsError, Registrar, catalog, fetch_enrollments, validate_account
 from shiep.webui.runs import Runs
@@ -90,7 +90,7 @@ class Interface:
             for table in account["tables"]:
                 table["details"] = {
                     cid: info
-                    for cid in table["course_ids"]
+                    for cid in lesson_ids(table["course_ids"])
                     if (info := self.title(account["label"], table["profileId"], cid))
                 }
         return web.json_response(view)

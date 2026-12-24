@@ -7,10 +7,10 @@ from shiep.config import (
     DEFAULT_PROJECT_ID,
     ConfigError,
     cookie_value,
+    course_plan,
     eams_origin,
     field,
     identifier,
-    identifiers,
     inquiry_settings,
     parse_config,
     require,
@@ -39,7 +39,7 @@ def account_view(user):
             {
                 "profileId": str(table["profileId"]),
                 "name": table.get("name", "").strip(),
-                "course_ids": [str(cid) for cid in table.get("course_ids", [])],
+                "course_ids": course_plan(table.get("course_ids", [])),
             }
             for table in user.get("tables", [])
         ],
@@ -168,7 +168,7 @@ def apply_edit(config, data):
                 pid = identifier(edit.get("profileId"))
                 table = next((t for t in user.get("tables", []) if str(t["profileId"]) == pid), None)
                 require(table is not None, "Course table not found")
-                table["course_ids"] = identifiers(edit.get("course_ids"))
+                table["course_ids"] = course_plan(edit.get("course_ids"))
         case _:
             raise ConfigError("Unknown configuration action")
 
