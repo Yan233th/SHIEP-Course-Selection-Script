@@ -29,6 +29,8 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 | Request error | Stop the affected request. A generic error does not establish that the course is unavailable |
 | Timeout after submission or unclear receipt | Mark the result for manual confirmation. Never retry it automatically |
 
+A fallback group occupies one queue position. Only its current choice can be submitted. A full course in standard mode, a conflict or a confirmed restriction advances that position to the next choice. Continuous mode waits on a full choice. A successful or already enrolled choice finishes the group. Request errors and uncertain results never advance it.
+
 For a retryable course, a floating-point penalty starts at 1 and is multiplied by 1.2 on each deferral. The integer part determines the insertion index in the remaining queue, capped at the queue length. A closed table does not increase the penalty. The scheduler waits until a course is eligible or a stop is requested.
 
 ## Web lifecycle

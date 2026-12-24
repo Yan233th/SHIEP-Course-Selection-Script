@@ -28,8 +28,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_interleave_and_priority(self):
         self.assertEqual([c.course_id for c in interleave(account())], ["10", "12", "11"])
-        item = Course("test", "a", "5")
-        queue = [item] + [Course("test", "a", str(i)) for i in range(5)]
+        item = Course("test", "a", ("5",))
+        queue = [item] + [Course("test", "a", (str(i),)) for i in range(5)]
         for pos in (1, 1, 1, 2, 2, 2, 3):
             item.defer(queue, 0)
             self.assertEqual(queue.index(item), pos)
@@ -95,6 +95,47 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         user["tables"][0]["course_ids"] = "123"
         with self.assertRaises(ValueError):
             interleave(user)
+
+    async def test_fallback_is_one_position_in_the_interleaved_queue(self):
+        user = account()
+        user["tables"][0]["course_ids"] = [[10, "13", "14", "15"], "11"]
+        run = Selection({}, [user])
+        self.select.side_effect = [
+            EamsError("full", "full"), EamsError("conflict", "conflict"),
+            ("already", "already"), ("selected", "ok"), ("selected", "ok"),
+        ]
+        await run.run(lambda item: None)
+        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "13", "14", "12", "11"])
+        self.assertEqual(len(run.courses), 3)
+        group = run.courses[0]
+        self.assertEqual((group.course_id, group.status), ("14", "already"))
+        self.assertEqual(group.receipts, ["full", "conflict", "already"])
+        self.assertEqual(group.previous, [(1, "full"), (2, "conflict")])
+
+    async def test_endless_waits_for_a_seat_but_moves_on_after_a_restriction(self):
+        user = account()
+        user["tables"] = [{"profileId": "8", "course_ids": [["10", "11", "12"]]}]
+        run = Selection({}, [user], endless=True)
+        run.wait = AsyncMock(return_value=True)
+        self.select.side_effect = [
+            EamsError("full", "full"), EamsError("rejected", "credit limit"), ("selected", "ok"),
+        ]
+        await run.run(lambda item: None)
+        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "10", "11"])
+        self.assertEqual(run.courses[0].receipts, ["full", "rejected", "selected"])
+
+    async def test_technical_failures_never_advance_a_group(self):
+        user = account()
+        user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"]]}]
+        for code in ("unknown", "error", "expired", "unavailable", "limited", "closed"):
+            with self.subTest(code=code):
+                run = Selection({}, [user])
+                run.wait = AsyncMock(return_value=True)
+                self.select.reset_mock()
+                self.select.side_effect = EamsError(code, code)
+                await run.run(lambda item: None)
+                self.assertEqual({call.args[1] for call in self.select.await_args_list}, {"10"})
+                self.assertEqual(run.courses[0].status, code)
 
     async def test_auth_failure_skips_pending(self):
         run = Selection({}, [account()], endless=True)

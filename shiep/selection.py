@@ -15,9 +15,12 @@ OPEN_DELAY = 5.0
 
 @dataclass
 class Course:
+    """One queue position, with a single active lesson at a time."""
+
     label: str
     profile: str
-    course_id: str
+    choices: tuple[str, ...]
+    previous: list[tuple[int, str]] = field(default_factory=list)
     status: str = "queued"
     message: str = "Queued"
     attempts: int = 0
@@ -25,6 +28,18 @@ class Course:
     ready_at: float = 0
     penalty: float = 1
     failures: int = 0
+
+    @property
+    def course_id(self):
+        return self.choices[len(self.previous)]
+
+    def advance(self, code):
+        if code not in {"full", "conflict", "rejected"} or len(self.previous) + 1 == len(self.choices):
+            return False
+        # Keep the last attempt number and reason for every exhausted choice.
+        self.previous.append((self.attempts, code))
+        self.failures = 0
+        return True
 
     def defer(self, queue, until):
         queue.remove(self)
@@ -44,9 +59,10 @@ def interleave(user):
             raise ValueError("course_ids must be a list")
         courses = tables.setdefault(profile, {})
         for value in table.get("course_ids", []):
-            course_id = str(value).strip()
-            if course_id:
-                courses[course_id] = Course(user.get("label", "Unknown"), profile, course_id)
+            choices = tuple(map(str, value)) if isinstance(value, list) else (str(value),)
+            if not choices:
+                raise ValueError("A fallback group cannot be empty")
+            courses[choices[0]] = Course(user.get("label", "Unknown"), profile, choices)
     return [item for group in zip_longest(*(t.values() for t in tables.values())) for item in group if item]
 
 
@@ -127,9 +143,10 @@ class Selection:
                 if self.stop.is_set():
                     return
                 sending = True
+                course_id = item.course_id
                 item.attempts += 1
                 self.update(item, "sending", "Submitting")
-                status, message = await client.select(item.profile, item.course_id)
+                status, message = await client.select(item.profile, course_id)
             except EamsError as exc:
                 code = exc.code
                 receipt = code if sending else None
@@ -171,9 +188,12 @@ class Selection:
                                 peer.ready_at = now() + OPEN_DELAY
                             else:
                                 queue.remove(peer)
-                elif code == "full" and self.endless:
-                    item.defer(queue, now() + min(30, 2 ** min(item.attempts, 5)))
+                elif sending and code == "full" and self.endless:
+                    attempts = item.attempts - (item.previous[-1][0] if item.previous else 0)
+                    item.defer(queue, now() + min(30, 2 ** min(attempts, 5)))
                     self.update(item, "retry", "Course full. Waiting for a seat", receipt)
+                elif sending and not self.stop.is_set() and item.advance(code):
+                    self.update(item, "queued", f"{course_id}: {exc}. Trying next choice", receipt)
                 else:
                     queue.remove(item)
                     self.update(item, code, str(exc), receipt)
