@@ -3,7 +3,6 @@ import asyncio
 import sys
 
 from check_course import check_course
-from config_loader import add_courses_directly
 from inquire_course_info import inquire_course_info
 from main_select_courses import main_select_courses
 from verify_cookie_validity import verify_cookie_validity
@@ -15,7 +14,6 @@ def main(argv):
     commands.add_argument("--web", action="store_true", help="Serve the Web UI on 127.0.0.1")
     commands.add_argument("--start", action="store_true", help="Select courses for all configured users")
     commands.add_argument("--inquire", action="store_true", help="Find courses and export CSV")
-    commands.add_argument("--add", action="store_true", help="Add known course IDs to config.toml")
     commands.add_argument("--validate", action="store_true", help="Check account cookies")
     commands.add_argument("--check", action="store_true", help="Check course availability")
     parser.add_argument("--demo", action="store_true", help="Use an isolated local registrar with --web")
@@ -42,8 +40,6 @@ def main(argv):
         asyncio.run(main_select_courses(endless=args.endless))
     elif args.inquire:
         asyncio.run(inquire_course_info())
-    elif args.add:
-        add_courses_directly()
     elif args.validate:
         asyncio.run(verify_cookie_validity())
     elif args.check:

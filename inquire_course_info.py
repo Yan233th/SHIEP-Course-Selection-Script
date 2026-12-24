@@ -2,7 +2,7 @@ import asyncio
 import csv
 from pathlib import Path
 
-from config_loader import add_courses_directly, choose_catalog_account, load_config
+from config_loader import choose_catalog_account, load_config
 from course_data import filter_courses
 from eams import EamsError, catalog
 
@@ -78,11 +78,6 @@ async def inquire_course_info():
             == "y"
         ):
             export_csv(filtered)
-        if input("Do you want to add any course to config.toml? (y/n): ").strip().lower() == "y":
-            matches = {}
-            for row in filtered:
-                matches.setdefault((user["label"], row["profileId"]), set()).add(row["id"])
-            add_courses_directly(matches)
     print("--- Course Inquiry Ended ---")
 
 

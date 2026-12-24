@@ -4,7 +4,6 @@ import asyncio
 import json
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 from random import random, uniform
 
@@ -141,6 +140,8 @@ def make_target(*, randomize=True):
 
 
 async def cli(directory, option, answers=""):
+    path = Path(directory) / "config.toml"
+    original = path.read_bytes()
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-B",
@@ -160,6 +161,8 @@ async def cli(directory, option, answers=""):
     text = output.decode()
     if process.returncode:
         raise RuntimeError(text)
+    if path.read_bytes() != original:
+        raise RuntimeError(f"{option} modified config.toml")
     return text
 
 
@@ -178,11 +181,12 @@ async def main():
                     {"label": "Seats", "cookies": ACCOUNTS["陈同学"], "tables": []},
                 ],
             }
-            (Path(directory) / "config.toml").write_text(tomli_w.dumps(config))
+            path = Path(directory) / "config.toml"
+            path.write_text(tomli_w.dumps(config))
             for option, answers, expected in [
                 ("--validate", "", ["Valid cookies: 2"]),
                 ("--check", "", ["available courses: 1", "Unavailable courses: 1"]),
-                ("--inquire", "id=g1\ny\ncourses\nn\nq\n", ["Enrolled: 34/40", "Successfully exported 1"]),
+                ("--inquire", "id=g1\ny\ncourses\nq\n", ["Enrolled: 34/40", "Successfully exported 1"]),
                 (
                     "--start",
                     "",
@@ -193,25 +197,22 @@ async def main():
                     "",
                     ["Course ID g1: Already selected.", "Course ID g4: Failed (reason: Course full)"],
                 ),
-                ("--inquire", "\nn\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
-                ("--add", "1\ng2,g3\n", ["Successfully added 2/2"]),
-                ("--inquire", "id=g6\nn\ny\ng6\nq\n", ["Table: general", "Successfully added 1/1"]),
-                ("--check", "", ["Total checked: 5", "available courses: 4"]),
+                ("--inquire", "\nn\nq\n", ["Enrolled: 35/40", "Enrolled: 50/50"]),
             ]:
                 output = await cli(directory, option, answers)
                 if not all(s in output for s in expected):
                     raise RuntimeError(f"{option} returned unexpected output:\n{output}")
                 print(f"  {option}: {', '.join(expected)}", flush=True)
 
-            # Both accounts have the same table IDs. Choose the second account's first table.
-            path = Path(directory) / "config.toml"
             path.write_text(tomli_w.dumps(demo_config(config["EAMS_ORIGIN"])))
-            output = await cli(directory, "--inquire", "2\n\nn\ny\n1\nm1\ng2\nq\n")
-            users = tomllib.loads(path.read_text())["USER_CONFIGS"]
-            plans = [[table["course_ids"] for table in user["tables"]] for user in users]
-            if plans != [[[], []], [["g2"], []]]:
-                raise RuntimeError(f"Unexpected plans after catalog selection: {plans}\n{output}")
-            print("  --inquire: results stayed with the selected account and table")
+            output = await cli(directory, "--inquire", "2\nprofileId=major\nn\nq\n")
+            if (
+                "Fetching courses for 陈同学" not in output
+                or "Table: major" not in output
+                or "Table: general" in output
+            ):
+                raise RuntimeError(f"Unexpected catalog results:\n{output}")
+            print("  --inquire: filtered courses by table")
 
 
 if __name__ == "__main__":
