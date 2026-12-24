@@ -120,9 +120,7 @@ class Selection:
 
     async def account(self, user, plan):
         try:
-            async with Registrar(self.config, user) as client:
-                await self.prepare(client, plan)
-                await self.process(client, [item for item in plan if item.status == "queued"])
+            await self.run_plan(user, plan)
         except EamsError as exc:
             for item in plan:
                 if item.status in PENDING:
@@ -133,6 +131,11 @@ class Selection:
                     self.update(item, "unknown", "Request interrupted. Check the portal", "unknown")
                 elif item.status in PENDING:
                     self.update(item, "stopped", "Stopped")
+
+    async def run_plan(self, user, plan):
+        async with Registrar(self.config, user) as client:
+            await self.prepare(client, plan)
+            await self.process(plan, lambda item: client.select(item.profile, item.course_id))
 
     async def open_page(self, client, items, profile=None):
         """Retry a prerequisite in place, independently of any lesson's attempts."""
@@ -184,15 +187,16 @@ class Selection:
             if delay and not await self.wait(delay):
                 return
 
-    async def process(self, client, queue):
+    async def process(self, plan, submit, *, action="Submitting"):
+        queue = [item for item in plan if item.status == "queued"]
         backoff = 0
         while queue and not self.stop.is_set():
             item = queue[0]
             course_id = item.course_id
             item.attempts += 1
-            self.update(item, "sending", "Submitting")
+            self.update(item, "sending", action)
             try:
-                status, message = await client.select(item.profile, course_id)
+                status, message = await submit(item)
             except EamsError as exc:
                 code = exc.code
                 delay, backoff = request_delay(exc, backoff)
