@@ -186,12 +186,15 @@ dialog {
 dialog::backdrop { background: rgb(20 25 32 / 22%); }
 dialog h2 { font-size: clamp(18px, 5vw, 21px); text-wrap: balance; }
 dialog form > .buttons:last-child { margin-top: 24px; }
+#cookies { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
 #cookie-tabs { display: flex; gap: 18px; }
 #cookie-tabs button { border: 0; padding: 4px 0; color: var(--muted); }
 #cookie-tabs button:enabled:hover { color: var(--blue); }
-#cookies [role=tabpanel] { margin-top: 12px; }
+/* Both panels size the same row, so switching tabs leaves the dialog in place. */
+#cookies [role=tabpanel] { grid-area: 2 / 1; }
+#cookies [inert] { visibility: hidden; }
 #cookie-header { display: block; margin: 0; resize: none; padding-block: 10px; }
-#cookie-header[rows="5"] { padding-block: 8px; }
+#editor-tables { border-top: 1px solid var(--rule); padding-top: 14px; }
 #tables > div { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; margin-top: 10px; }
 #tables input { margin-top: 0; }
 #confirm-list { border-block: 1px solid var(--rule); padding-block: 12px; font-size: 14px; line-height: 1.9; }

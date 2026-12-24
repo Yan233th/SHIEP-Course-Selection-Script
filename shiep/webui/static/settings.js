@@ -10,12 +10,9 @@ let editing;
 
 function syncCookies() {
   const count = cookieNames.filter(key => form.elements[key].value.trim()).length;
-  const manual = !$('manual-panel').hidden;
-  $('editor-tables').hidden = !editing && !manual && !count && !$('tables').childElementCount;
-  paste.rows = $('editor-tables').hidden ? 5 : 2;
   paste.placeholder = count ? 'Paste again to replace'
     : editing?.configured ? 'Paste to replace saved cookies' : 'Cookie header or rows from DevTools';
-  notice('cookie-status', count && !manual ? countLabel(count, 'cookie') : '');
+  notice('cookie-status', count ? countLabel(count, 'cookie') : '');
   notice('cookie-error');
 }
 
@@ -24,9 +21,8 @@ function selectCookieTab(selected) {
     const active = tab === selected;
     tab.ariaSelected = String(active);
     tab.tabIndex = active ? 0 : -1;
-    $(tab.getAttribute('aria-controls')).hidden = !active;
+    $(tab.getAttribute('aria-controls')).inert = !active;
   }
-  syncCookies();
 }
 
 function fillCookies(text) {
@@ -98,6 +94,7 @@ function openEditor(account) {
   }
   $('cookie-host').textContent = new URL(state.config.origin).host;
   selectCookieTab($('paste-tab'));
+  syncCookies();
   dialog.showModal();
 }
 
@@ -220,9 +217,10 @@ export function initSettings({task, save, savePlan}) {
     selectCookieTab(tab);
     tab.focus();
   };
-  $('cookies').oninput = () => notice('edit-status');
-  // Only the two masked fields are submitted, even while their panel is hidden.
-  paste.oninput = () => {
+  $('cookies').oninput = event => {
+    notice('edit-status');
+    if (event.target !== paste) return syncCookies();
+    // Only the two masked fields are submitted, even while their panel is inactive.
     const text = paste.value;
     if (!text) return;
     paste.value = '';

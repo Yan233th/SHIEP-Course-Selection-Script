@@ -22,9 +22,9 @@ Place search and **Seats available** in the toolbar above both columns. Align **
 
 Use the same column widths in Settings. List each account once on the left. Stack **Inquiry**, **Enrollment** and **Network** on the right with independent save actions. Group the account for seat counts with its project and semester IDs. Any account can supply seat counts, even without a table. Show the standard attempt limit beside its label. Keep both server and proxy addresses visible. An empty proxy field means a direct connection.
 
-Open the account editor on **Paste cookies** with the paste box focused. A new account starts with just its name and paste box. After a complete paste, clear the raw text, show the cookie count and focus the name if it is empty. Let the paste box shrink to make room for course tables without moving the tabs.
+Keep the account name and **Course tables** visible in both modes. The tabs change only how cookies are entered. Give both panels the same grid cell so the taller panel sets the height and switching tabs keeps the dialog and its controls in place.
 
-**Manual** shows the same two values in masked fields and makes table controls available even before entering cookies. Switching tabs keeps the draft. An incomplete or ambiguous paste leaves both values untouched.
+Open the editor on **Paste cookies** with the paste box focused. After a complete paste, clear the raw text, show the cookie count and focus the name if it is empty. **Manual** shows the same two values in masked fields. Switching tabs keeps the draft. An incomplete or ambiguous paste leaves both values untouched.
 
 Keep **Fetch** next to **Add table** in the account editor. Append missing rows in place and report the number added. The existing Save and Cancel controls apply to fetched and manually entered rows alike.
 
