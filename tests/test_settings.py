@@ -5,8 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from config import ConfigError
-from config_loader import parse_config, write_config
+from config import ConfigError, parse_config, write_config
 from webui.settings import Settings, StaleConfig
 
 
@@ -77,7 +76,7 @@ class SettingsTests(unittest.TestCase):
             self.create()
         self.assertEqual(self.path.read_text(), "this is invalid TOML")
         self.path.write_text("existing = true")
-        with patch("config_loader.os.replace", side_effect=OSError), self.assertRaises(ConfigError):
+        with patch("config.os.replace", side_effect=OSError), self.assertRaises(ConfigError):
             self.create()
         self.assertEqual(self.path.read_text(), "existing = true")
         self.assertEqual(list(self.root.iterdir()), [self.path])

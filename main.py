@@ -2,10 +2,7 @@ import argparse
 import asyncio
 import sys
 
-from check_course import check_course
-from inquire_course_info import inquire_course_info
-from main_select_courses import main_select_courses
-from verify_cookie_validity import verify_cookie_validity
+import cli
 
 
 def main(argv):
@@ -36,13 +33,13 @@ def main(argv):
 
         serve(port=args.port or 8765)
     elif args.start:
-        asyncio.run(main_select_courses(endless=args.endless))
+        asyncio.run(cli.start(endless=args.endless))
     elif args.inquire:
-        asyncio.run(inquire_course_info())
+        asyncio.run(cli.inquire())
     elif args.validate:
-        asyncio.run(verify_cookie_validity())
+        asyncio.run(cli.validate())
     elif args.check:
-        asyncio.run(check_course())
+        asyncio.run(cli.check())
 
 
 if __name__ == "__main__":

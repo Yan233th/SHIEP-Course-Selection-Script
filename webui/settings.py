@@ -1,4 +1,4 @@
-"""Read the CLI's TOML, exposing editable fields and write-only credentials to the web UI."""
+"""Read the shared TOML, exposing editable fields and write-only credentials to the web UI."""
 
 from hashlib import sha256
 from urllib.parse import urlsplit
@@ -12,10 +12,11 @@ from config import (
     identifier,
     identifiers,
     inquiry_settings,
+    parse_config,
     require,
     validate_config,
+    write_config,
 )
-from config_loader import parse_config, write_config
 
 
 class StaleConfig(ConfigError):

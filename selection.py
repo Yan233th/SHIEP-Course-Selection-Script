@@ -4,7 +4,6 @@ import asyncio
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
-from config_loader import load_config
 from eams import ACCOUNT_GAP, EamsError, Registrar
 
 SUCCESS = {"selected", "already"}
@@ -185,38 +184,3 @@ class Selection:
                 queue.remove(item)
                 self.update(item, status, message, status)
             next_request = now() + ACCOUNT_GAP
-
-
-def print_update(item):
-    prefix = f"User {item.label} ({item.profile}) - Course ID {item.course_id}:"
-    if item.status == "sending":
-        return
-    if item.status == "selected":
-        print(prefix, "Selection Succeeded!")
-    elif item.status == "already":
-        print(prefix, "Already selected.")
-    elif item.status in PENDING or item.status == "unknown":
-        print(prefix, item.message)
-    else:
-        print(prefix, f"Failed (reason: {item.message})")
-
-
-async def main_select_courses(endless=False):
-    config = load_config()
-    try:
-        selection = Selection(config, config.get("USER_CONFIGS", []), endless=endless)
-    except ValueError as exc:
-        print(f"Invalid config.toml: {exc}")
-        return
-    if not selection.courses:
-        print("No courses configured. Check USER_CONFIGS in config.toml.")
-        return
-    print(f"Starting selection for {len(selection.courses)} course(s)...")
-    await selection.run(print_update)
-    failed = [item for item in selection.courses if item.status not in SUCCESS]
-    if failed:
-        print("\nSummary of failed or unconfirmed course selections:")
-        for item in failed:
-            print(f"User {item.label} ({item.profile}) - Course ID {item.course_id}: {item.message}")
-    else:
-        print("\nNo failed course selections.")

@@ -9,7 +9,7 @@ from uuid import uuid4
 from aiohttp import web
 
 from config import eams_origin, field, require
-from main_select_courses import Selection
+from selection import Selection
 from webui.settings import get_user
 
 LOG_LIMIT = 160

@@ -1,6 +1,14 @@
+"""Shared TOML format, validation and atomic saves."""
+
+import os
 import re
+import tomllib
 from ipaddress import ip_address
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
+
+import tomli_w
 
 DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
 DEFAULT_PROJECT_ID = "1"
@@ -107,15 +115,67 @@ def eams_origin(settings):
     return f"{url.scheme}://{authority}"
 
 
-def request_headers(origin):
-    return {
-        "Accept": "text/html, */*; q=0.01",
-        "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Connection": "keep-alive",
-        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-        "Cache-Control": "no-cache",
-        "Origin": origin,
-        "Referer": f"{origin}/eams/stdElectCourse!defaultPage.action",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
-        "X-Requested-With": "XMLHttpRequest",
-    }
+def parse_config(raw: bytes) -> dict:
+    """Upgrade legacy inquiry settings in memory. Only an explicit save writes the file."""
+    config = tomllib.loads(raw.decode())
+    if "INQUIRY_USER_DATA" in config or "ENROLLMENT_DATA_API_PARAMS" in config:
+        _migrate_inquiry(config)
+    validate_config(config)
+    return config
+
+
+def _migrate_inquiry(config):
+    if "INQUIRY" in config:
+        raise ValueError("Cannot combine INQUIRY with legacy inquiry settings")
+    inquiry = config["INQUIRY"] = config.pop("ENROLLMENT_DATA_API_PARAMS", {})
+    legacy = config.pop("INQUIRY_USER_DATA", {})
+    users = config.setdefault("USER_CONFIGS", [])
+    if not isinstance(legacy, dict) or not isinstance(inquiry, dict) or not isinstance(users, list):
+        raise ValueError("Invalid legacy inquiry settings")
+    if not legacy:
+        if users:
+            inquiry["account"] = users[0]["label"]
+        return
+
+    # A query-only entry must never introduce a new submission on upgrade.
+    if any(table.get("course_ids") for table in legacy.get("tables", [])):
+        raise ValueError("Review planned courses in INQUIRY_USER_DATA before migrating")
+    profiles = legacy.pop("profileId", [])
+    if not isinstance(profiles, list):
+        profiles = [profiles]
+    cookies = legacy.get("cookies", {})
+    user = None
+    if legacy.keys() <= {"label", "cookies"} and cookies.get("JSESSIONID") and cookies.get("SERVERNAME"):
+        user = next((u for u in users if u.get("cookies") == cookies), None)
+    if user is None:
+        user = legacy
+        label = legacy.get("label") or "Inquiry"
+        names = {u["label"] for u in users}
+        name = label
+        suffix = 2
+        while name in names:
+            name = f"{label} ({suffix})"
+            suffix += 1
+        user["label"] = name
+        users.append(user)
+    inquiry["account"] = user["label"]
+    tables = user.setdefault("tables", [])
+    existing = {str(table["profileId"]) for table in tables}
+    for pid in profiles:
+        if str(pid) and str(pid) not in existing:
+            tables.append({"profileId": str(pid), "course_ids": []})
+            existing.add(str(pid))
+
+
+def write_config(path: Path, config_data: dict):
+    """Create or replace a private TOML file. Keep existing symlinks intact."""
+    path = path.resolve(strict=path.is_symlink())
+    temp = NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temp:
+            tomli_w.dump(config_data, temp)
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)

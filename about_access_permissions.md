@@ -12,7 +12,7 @@ The CLI and the web server call the same code in [eams.py](eams.py). Each accoun
 
 ## Order and retry behavior
 
-[main_select_courses.py](main_select_courses.py) runs accounts concurrently. Within an account it interleaves tables in configuration order, taking the first course from each table, then the second and so on. Submissions are sequential with a 200 ms gap after a response. A delayed course yields to other eligible courses.
+[selection.py](selection.py) runs accounts concurrently. Within an account it interleaves tables in configuration order, taking the first course from each table, then the second and so on. Submissions are sequential with a 200 ms gap after a response. A delayed course yields to other eligible courses.
 
 | Result | Behavior |
 | --- | --- |

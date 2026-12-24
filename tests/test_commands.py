@@ -8,7 +8,7 @@ from main import main
 
 class CommandTests(unittest.TestCase):
     def test_conflicting_flags_never_submit(self):
-        with patch("main.main_select_courses") as select, contextlib.redirect_stderr(io.StringIO()):
+        with patch("cli.start") as select, contextlib.redirect_stderr(io.StringIO()):
             for argv in (
                 ["--start", "--port", "8765"],
                 ["--start", "--web"],
@@ -26,6 +26,6 @@ class CommandTests(unittest.TestCase):
         with patch("webui.serve") as serve:
             main(["--web", "--port", "8766"])
             serve.assert_called_once_with(port=8766)
-        with patch("main.main_select_courses") as select:
+        with patch("cli.start") as select:
             main(["--start", "--endless"])
             select.assert_awaited_once_with(endless=True)

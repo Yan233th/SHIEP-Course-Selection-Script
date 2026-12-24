@@ -11,7 +11,7 @@ from .server import make_target, sample_config
 
 
 def preview(path):
-    from config_loader import write_config
+    from config import write_config
     from webui import make_app
 
     async def registrar(app):

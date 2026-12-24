@@ -8,12 +8,31 @@ from html import unescape
 from http.cookies import CookieError
 
 import aiohttp
-from aiohttp_socks import ProxyConnectionError, ProxyConnector, ProxyError, ProxyTimeoutError
+from aiohttp_socks import (
+    ProxyConnectionError,
+    ProxyConnector,
+    ProxyError,
+    ProxyTimeoutError,
+)
 
-from config import eams_origin, inquiry_settings, is_loopback, request_headers
+from config import eams_origin, inquiry_settings, is_loopback
 from course_data import course_info, parse_course_json, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
+
+
+def request_headers(origin):
+    return {
+        "Accept": "text/html, */*; q=0.01",
+        "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Connection": "keep-alive",
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "Cache-Control": "no-cache",
+        "Origin": origin,
+        "Referer": f"{origin}/eams/stdElectCourse!defaultPage.action",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        "X-Requested-With": "XMLHttpRequest",
+    }
 
 
 class EamsError(Exception):

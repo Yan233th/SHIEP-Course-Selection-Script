@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from config import write_config
 from eams import EamsError, Registrar
-from main_select_courses import Selection
-from config_loader import write_config
+from selection import Selection
 from simulator.server import make_target, sample_config
 from webui import make_app
 from webui.runs import LOG_LIMIT
