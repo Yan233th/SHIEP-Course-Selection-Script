@@ -3,7 +3,7 @@
 from hashlib import sha256
 from urllib.parse import urlsplit
 
-from config import (
+from shiep.config import (
     DEFAULT_PROJECT_ID,
     ConfigError,
     cookie_value,

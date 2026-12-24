@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from config import write_config
-from eams import EamsError, Registrar
-from selection import Selection
+from shiep.config import write_config
+from shiep.eams import EamsError, Registrar
+from shiep.selection import Selection
+from shiep.webui.app import make_app
+from shiep.webui.runs import LOG_LIMIT
 from simulator.server import make_target, sample_config
-from webui import make_app
-from webui.runs import LOG_LIMIT
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -75,7 +75,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", **form, useProxy=True, proxy="http://localhost:9999")
         view = await (await self.client.get("/api/config")).json()
         self.assertTrue(view["useProxy"] and view["hasProxy"])
-        with patch("eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
+        with patch("shiep.eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
             self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
             catalog = await self.post("catalog", label="林同学", profileId="general")
             self.assertEqual(len(catalog["tables"]["general"]), 6)
@@ -89,7 +89,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         address = "socks5://127.0.0.1:1080"
         config = {"USE_PROXY": True, "proxies": {"all": address}}
         user = {"cookies": {"JSESSIONID": "student", "SERVERNAME": "node"}}
-        with patch("eams.ProxyConnector.from_url", return_value=None) as connector:
+        with patch("shiep.eams.ProxyConnector.from_url", return_value=None) as connector:
             async with Registrar(config, user):
                 connector.assert_called_once_with(address)
             config["USE_PROXY"] = False

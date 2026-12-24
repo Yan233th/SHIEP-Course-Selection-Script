@@ -11,8 +11,8 @@ from .server import make_target, sample_config
 
 
 def preview(path):
-    from config import write_config
-    from webui import make_app
+    from shiep.config import write_config
+    from shiep.webui.app import make_app
 
     async def registrar(app):
         async with TestServer(make_target()) as target:

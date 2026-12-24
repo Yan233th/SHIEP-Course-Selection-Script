@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import sys
 
-import cli
+from shiep import cli
 
 
 def main(argv):
@@ -29,7 +29,7 @@ def main(argv):
         parser.error("--endless requires --start")
 
     if args.web:
-        from webui import serve
+        from shiep.webui.app import serve
 
         serve(port=args.port or 8765)
     elif args.start:

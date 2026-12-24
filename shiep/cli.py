@@ -6,10 +6,10 @@ from pathlib import Path
 
 from tqdm.asyncio import tqdm
 
-from config import parse_config
-from course_data import filter_courses
-from eams import EamsError, catalog, fetch_enrollments, validate_account
-from selection import PENDING, SUCCESS, Selection
+from shiep.config import parse_config
+from shiep.course_data import filter_courses
+from shiep.eams import EamsError, catalog, fetch_enrollments, validate_account
+from shiep.selection import PENDING, SUCCESS, Selection
 
 
 def load_config() -> dict:

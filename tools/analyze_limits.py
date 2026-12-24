@@ -1,9 +1,11 @@
 import asyncio
+
 import aiohttp
 from aiohttp_socks import ProxyConnector
-from cli import choose_catalog_account, load_config
-from config import eams_origin, is_loopback
-from eams import request_headers
+
+from shiep.cli import choose_catalog_account, load_config
+from shiep.config import eams_origin, is_loopback
+from shiep.eams import request_headers
 
 config = load_config()
 proxies = config.get("proxies", {})

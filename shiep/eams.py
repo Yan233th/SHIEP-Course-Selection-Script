@@ -15,8 +15,8 @@ from aiohttp_socks import (
     ProxyTimeoutError,
 )
 
-from config import eams_origin, inquiry_settings, is_loopback
-from course_data import course_info, parse_course_json, profile_ids, seat_counts
+from shiep.config import eams_origin, inquiry_settings, is_loopback
+from shiep.course_data import course_info, parse_course_json, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
 

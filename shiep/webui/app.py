@@ -6,11 +6,11 @@ from pathlib import Path
 
 from aiohttp import web
 
-from config import ConfigError, field, require
-from course_data import profile_ids
-from eams import EamsError, catalog, fetch_enrollments, validate_account
-from webui.runs import Runs
-from webui.settings import Settings, StaleConfig, get_user
+from shiep.config import ConfigError, field, require
+from shiep.course_data import profile_ids
+from shiep.eams import EamsError, catalog, fetch_enrollments, validate_account
+from shiep.webui.runs import Runs
+from shiep.webui.settings import Settings, StaleConfig, get_user
 
 STATIC = Path(__file__).with_name("static")
 

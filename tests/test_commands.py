@@ -8,7 +8,7 @@ from main import main
 
 class CommandTests(unittest.TestCase):
     def test_conflicting_flags_never_submit(self):
-        with patch("cli.start") as select, contextlib.redirect_stderr(io.StringIO()):
+        with patch("shiep.cli.start") as select, contextlib.redirect_stderr(io.StringIO()):
             for argv in (
                 ["--start", "--port", "8765"],
                 ["--start", "--web"],
@@ -23,9 +23,9 @@ class CommandTests(unittest.TestCase):
             select.assert_not_called()
 
     def test_modes_are_explicit(self):
-        with patch("webui.serve") as serve:
+        with patch("shiep.webui.app.serve") as serve:
             main(["--web", "--port", "8766"])
             serve.assert_called_once_with(port=8766)
-        with patch("cli.start") as select:
+        with patch("shiep.cli.start") as select:
             main(["--start", "--endless"])
             select.assert_awaited_once_with(endless=True)

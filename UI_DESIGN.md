@@ -45,7 +45,7 @@ In the submission dialog, name the destination, list the selected accounts and c
 
 ## Corners
 
-Keep horizontal and vertical radii **1:1** at every size. [style.css](webui/static/style.css) uses `corner-shape: superellipse(1.5)` to blend the curve into each straight edge. Browsers without that property retain ordinary rounded corners.
+Keep horizontal and vertical radii **1:1** at every size. [style.css](shiep/webui/static/style.css) uses `corner-shape: superellipse(1.5)` to blend the curve into each straight edge. Browsers without that property retain ordinary rounded corners.
 
 | Element | Radius based on the shorter side of its border box |
 | --- | --- |
@@ -53,7 +53,7 @@ Keep horizontal and vertical radii **1:1** at every size. [style.css](webui/stat
 | Multiline fields and course popovers | 12% of the short side, clamped to 18–24px |
 | Dialogs | 10% of the short side, clamped to 32–48px |
 
-For single-line controls, the browser reduces the shared `999px` radius to fit. For dialogs, textareas and open popovers, one `ResizeObserver` in [app.js](webui/static/app.js) supplies `--short-side` as a length. A percentage in `border-radius` resolves against width and height separately. On a 480 × 243px dialog, the clamped radius must be 32px on both axes.
+For single-line controls, the browser reduces the shared `999px` radius to fit. For dialogs, textareas and open popovers, one `ResizeObserver` in [app.js](shiep/webui/static/app.js) supplies `--short-side` as a length. A percentage in `border-radius` resolves against width and height separately. On a 480 × 243px dialog, the clamped radius must be 32px on both axes.
 
 ## Run board
 
@@ -76,7 +76,7 @@ In the popover, keep the full title and teacher together. Give the remaining sea
 
 **The 6px dots below the strip record completed attempts.** Keep the latest 24 on one line, with `+N` for older attempts. Tighten the gaps as needed to keep the next row in place. A full course in **Keep trying** gets a red dot and an amber strip while it waits. Turning off **Show attempts** leaves the count and history available in the course details.
 
-Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
+Serve local HTML, CSS and JavaScript modules without a build step. For live updates, follow [board.js](shiep/webui/static/board.js). Apply each server event to the affected course and summaries. Render the log only while it is open.
 
 ## Review with the simulator
 

@@ -1,8 +1,14 @@
 import unittest
 from unittest.mock import AsyncMock
 
-from course_data import course_info, filter_courses, parse_course_json, profile_ids, seat_counts
-from eams import EamsError, Registrar, check_response, retry_after
+from shiep.course_data import (
+    course_info,
+    filter_courses,
+    parse_course_json,
+    profile_ids,
+    seat_counts,
+)
+from shiep.eams import EamsError, Registrar, check_response, retry_after
 
 
 class CourseDataTests(unittest.TestCase):

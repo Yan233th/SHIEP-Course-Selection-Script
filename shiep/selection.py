@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
-from eams import ACCOUNT_GAP, EamsError, Registrar
+from shiep.eams import ACCOUNT_GAP, EamsError, Registrar
 
 SUCCESS = {"selected", "already"}
 PENDING = {"queued", "sending", "waiting", "retry"}

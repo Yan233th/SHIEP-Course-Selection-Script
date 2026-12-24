@@ -2,8 +2,8 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from eams import EamsError, Registrar, selection_receipt
-from selection import Course, Selection, interleave
+from shiep.eams import EamsError, Registrar, selection_receipt
+from shiep.selection import Course, Selection, interleave
 
 
 def account(label="A"):
@@ -24,7 +24,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.select = self.enterContext(
             patch.object(Registrar, "select", return_value=("selected", "选课成功"))
         )
-        self.enterContext(patch("selection.ACCOUNT_GAP", 0))
+        self.enterContext(patch("shiep.selection.ACCOUNT_GAP", 0))
 
     def test_interleave_and_priority(self):
         self.assertEqual([c.course_id for c in interleave(account())], ["10", "12", "11"])
