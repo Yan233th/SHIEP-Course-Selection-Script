@@ -326,7 +326,7 @@ function showLive() {
   $('live').hidden = false;
   $('run-state').textContent = states[run.state];
   updateLegend();
-  $('run-time').textContent = meta(run.endless ? 'Keep trying' : 'Standard run',
+  $('run-time').textContent = meta(run.origin !== state.config?.origin && run.origin, run.endless ? 'Keep trying' : 'Standard run',
     run.started.slice(11, 19) + (run.ended ? ' – ' + run.ended.slice(11, 19) : ''));
   notice('run-message', run.state === 'error' ? 'Run failed. Check the university portal.' : '', 'error');
   summary();

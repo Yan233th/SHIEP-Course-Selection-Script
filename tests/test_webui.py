@@ -96,6 +96,24 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with Registrar(config, user):
                 connector.assert_called_once()
 
+    async def test_switch_server_requires_confirmation_and_detaches_credentials(self):
+        await self.post("catalog", label="林同学", profileId="general")
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": ["g1"]},
+        ])
+        form = dict(action="network", useProxy=False)
+        unchanged = await self.post("config", **form, origin=self.server + "/")
+        self.assertTrue(unchanged["hasCookies"])
+        self.assertIn("g1", unchanged["accounts"][0]["tables"][0]["details"])
+        await self.post("config", **form, status=400, origin="https://other.example")
+        view = await self.post("config", **form, origin="https://other.example", clearCookies=True)
+        self.assertEqual(view["origin"], "https://other.example")
+        self.assertFalse(view["hasCookies"])
+        self.assertFalse(any(a["configured"] for a in view["accounts"]))
+        table = view["accounts"][0]["tables"][0]
+        self.assertEqual(table["course_ids"], ["g1"])
+        self.assertEqual(table["details"], {})
+
     async def test_proxy_edit_preserves_titles_for_reload_and_selection(self):
         await self.post("catalog", label="林同学", profileId="general")
         await self.post(

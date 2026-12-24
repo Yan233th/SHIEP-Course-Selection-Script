@@ -48,6 +48,7 @@ def account_view(user):
 def public_config(config):
     return {
         "origin": eams_origin(config),
+        "hasCookies": any(u.get("cookies") for u in config.get("USER_CONFIGS", [])),
         "accounts": [account_view(u) for u in config.get("USER_CONFIGS", [])],
         "inquiry": inquiry_settings(config),
         "useProxy": config.get("USE_PROXY", False),
@@ -105,6 +106,14 @@ def update_inquiry(config, data):
 
 
 def update_network(config, data):
+    if "origin" in data:
+        origin = eams_origin({"EAMS_ORIGIN": data["origin"]})
+        if origin != eams_origin(config):
+            for user in config.get("USER_CONFIGS", []):
+                if user.get("cookies"):
+                    require(data.get("clearCookies") is True, "Confirm clearing cookies before changing server")
+                    del user["cookies"]
+            config["EAMS_ORIGIN"] = origin
     enabled = data.get("useProxy")
     require(type(enabled) is bool)
     proxy = field(data.get("proxy", ""), optional=True)

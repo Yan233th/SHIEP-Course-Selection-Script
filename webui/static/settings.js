@@ -29,6 +29,7 @@ function showProxy() {
 
 function fillNetwork() {
   const config = state.config;
+  network.elements.origin.value = config.origin;
   network.elements.useProxy.checked = config.useProxy;
   network.elements.proxy.value = '';
   network.elements.proxy.placeholder = config.hasProxy ? 'Leave blank to keep' : 'socks5://127.0.0.1:1080';
@@ -190,6 +191,13 @@ export function initSettings({task, save, savePlan}) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(network));
     data.useProxy = network.elements.useProxy.checked;
+    if (data.origin !== state.config.origin) {
+      if (state.edits.size) return notice('settings-status', 'Save or discard your plan before switching servers.', 'error');
+      if (state.config.hasCookies) {
+        if (!confirm('Changing the server clears saved cookies for all accounts. Keep plans and continue?')) return;
+        data.clearCookies = true;
+      }
+    }
     task('settings-status', 'Saving…', async () => {
       await save({action: 'network', ...data});
       notice('settings-status', 'Network settings saved');

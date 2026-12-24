@@ -62,6 +62,7 @@ class Interface:
         self.runs = Runs()
         self.titles = {}
         self.revision = None
+        self.origin = None
         self.query_lock = asyncio.Lock()
 
     def require_idle(self):
@@ -71,9 +72,10 @@ class Interface:
             raise web.HTTPConflict(text="A query is in progress. Try again shortly")
 
     def sync_titles(self, view, previous=None):
-        if self.revision != (previous or view["revision"]):
+        if self.origin != view["origin"] or self.revision != (previous or view["revision"]):
             self.titles.clear()
         self.revision = view["revision"]
+        self.origin = view["origin"]
 
     def read(self, revision=None):
         config, view = self.settings.read(revision)

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from aiohttp import web
 
-from config import field, require
+from config import eams_origin, field, require
 from main_select_courses import Selection
 from webui.settings import get_user
 
@@ -72,6 +72,7 @@ class Runs:
                 )
         self.current = {
             "id": uuid4().hex,
+            "origin": eams_origin(config),
             "state": "running",
             "started": timestamp(),
             "endless": endless,

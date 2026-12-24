@@ -30,6 +30,11 @@ async function task(status, title, work) {
 
 function update(config, {action, label, previous, tables} = {}) {
   const before = state.config?.inquiry;
+  const serverChanged = state.config?.origin !== config.origin;
+  if (serverChanged) {
+    state.catalogs.clear();
+    notice('catalog-status');
+  }
   const {account, projectId, semesterId} = config.inquiry;
   let preferred = state.account?.label;
   if (action === 'account' && (previous === preferred || (!previous && tables.length))) {
@@ -43,7 +48,7 @@ function update(config, {action, label, previous, tables} = {}) {
     state.catalogs.delete(action === 'account' ? previous : label);
     notice('catalog-status');
   }
-  if (!before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
+  if (serverChanged || !before || before.account !== account || before.projectId !== projectId || before.semesterId !== semesterId ||
       (action === 'account' && account === previous)) {
     state.counts = {};
     $('available').checked = false;
