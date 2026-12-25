@@ -62,11 +62,11 @@
         <div class="section-head">
           <h2 id="selected-title">Course plan</h2>
           <span class="note" id="selected-count"></span>
-          <button type="button" id="plan-help-button" popovertarget="plan-help" aria-label="Course plan help"
+          <button type="button" class="help-button" id="plan-help-button" popovertarget="plan-help" aria-label="Course plan help"
                   title="Course plan help">?</button>
           <button class="link push" id="add-ids">Add by ID</button>
         </div>
-        <div id="plan-help" class="note" popover role="note" aria-label="Course plan help">
+        <div id="plan-help" class="note help" popover role="note" aria-label="Course plan help">
           <p>Click <strong>Group choices</strong>, select at least two courses in one table, then click <strong>Group</strong>.
             Once a choice succeeds, the rest are skipped. <strong>Ungroup</strong> keeps all the courses.</p>
           <p><strong>Drag</strong> the six-dot handle <span class="grip-icon" aria-hidden="true"></span> to move a course or group.
@@ -214,6 +214,8 @@
             <button type="button" role="tab" id="paste-tab" aria-controls="paste-panel" aria-selected="true">Paste cookies</button>
             <button type="button" role="tab" id="manual-tab" aria-controls="manual-panel" aria-selected="false" tabindex="-1">Manual</button>
           </div>
+          <button type="button" class="help-button" id="cookie-help-button" popovertarget="cookie-help"
+                  aria-label="How to get cookies" title="How to get cookies">?</button>
           <span class="note push" id="cookie-status" role="status"></span>
           <button type="button" class="push" id="show-cookies" aria-label="Show cookie values" aria-pressed="false" hidden>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -232,6 +234,15 @@
         <div role="tabpanel" id="manual-panel" aria-labelledby="manual-tab" class="fields" spellcheck="false" inert>
           <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off" autocapitalize="off" autocorrect="off"></label>
           <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off" autocapitalize="off" autocorrect="off"></label>
+        </div>
+        <div id="cookie-help" class="note help" popover role="note" aria-label="How to get cookies">
+          <p>Sign in to <strong id="cookie-help-host"></strong> and open DevTools (F12) on the course selection page.</p>
+          <p><strong>Application → Cookies</strong><br>
+            Select the site. Click the table and copy all rows (Ctrl+A, Ctrl+C).</p>
+          <p><strong>Network</strong><br>
+            Reload the page. Select a request to this site and copy the <strong>Cookie</strong> value under Headers → Request Headers.</p>
+          <p>Use <strong>Paste cookies</strong> for either format. In <strong>Manual</strong>, enter the values of
+            JSESSIONID and SERVERNAME. Keep cookies private.</p>
         </div>
       </div>
       <section id="editor-tables" aria-labelledby="tables-title">

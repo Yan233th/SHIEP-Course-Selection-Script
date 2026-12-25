@@ -118,24 +118,35 @@ const board = initBoard({
   },
 });
 
-const planHelp = $('plan-help'), helpButton = $('plan-help-button');
-function showInlineHelp(open) {
-  planHelp.hidden = !open;
-  helpButton.setAttribute('aria-expanded', String(open));
-}
-if (planHelp.hidePopover && CSS.supports('position-area: top')) {
-  $('selected').addEventListener('focusin', () => planHelp.hidePopover());
-} else {
-  planHelp.removeAttribute('popover');
-  helpButton.removeAttribute('popovertarget');
-  helpButton.setAttribute('aria-controls', planHelp.id);
-  helpButton.onclick = () => showInlineHelp(planHelp.hidden);
-  helpButton.onkeydown = e => { if (e.key === 'Escape') showInlineHelp(false); };
+function setupHelp(id) {
+  const panel = $(id), button = $(id + '-button');
+  if (panel.hidePopover && CSS.supports('position-area: top')) return () => panel.hidePopover();
+
+  function showInline(open) {
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  }
+  panel.removeAttribute('popover');
+  button.removeAttribute('popovertarget');
+  button.setAttribute('aria-controls', id);
+  button.onclick = () => showInline(panel.hidden);
+  const scope = button.closest('dialog') ?? button;
+  scope.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || panel.hidden) return;
+    event.preventDefault();
+    showInline(false);
+  });
+  showInline(false);
+  return () => showInline(false);
 }
 
+const hidePlanHelp = setupHelp('plan-help');
+const hideCookieHelp = setupHelp('cookie-help');
+$('selected').addEventListener('focusin', hidePlanHelp);
+$('account-dialog').addEventListener('close', hideCookieHelp);
+
 function route() {
-  if (planHelp.hasAttribute('popover')) planHelp.hidePopover();
-  else showInlineHelp(false);
+  hidePlanHelp();
   const section = location.hash.slice(1);
   const page = ['settings', 'run', 'courses'].includes(section) ? section :
     state.config.accounts.length ? 'courses' : 'settings';
@@ -191,8 +202,9 @@ window.addEventListener('beforeunload', event => {
 
 try {
   const config = await api('config');
+  const host = new URL(config.origin).host;
+  $('cookie-help-host').textContent = host;
   if (!config.isDefaultOrigin) {
-    const host = new URL(config.origin).host;
     for (const hint of [$('environment'), $('cookie-host')]) {
       hint.textContent = host;
       hint.title = config.origin;

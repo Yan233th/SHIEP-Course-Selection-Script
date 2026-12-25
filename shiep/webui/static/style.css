@@ -143,11 +143,12 @@ nav a:hover { color: var(--blue); }
 .pagination { justify-content: center; padding-top: 20px; }
 aside { align-self: start; scroll-margin-top: 16px; }
 #shortlist .section-head { anchor-name: --plan-heading; }
-#plan-help-button { width: 24px; height: 24px; padding: 0; font-size: 13px; }
-#plan-help:not([popover]) { padding: 12px 0; border-bottom: 1px solid var(--rule); }
-#plan-help[popover] {
-  position-anchor: --plan-heading;
-  position-area: left;
+.help-button { width: 24px; height: 24px; padding: 0; font-size: 13px; }
+.help:not([popover]) { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.help[popover] {
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  position-try-order: most-height;
   position-visibility: anchors-visible;
   inset: auto;
   margin: 10px 12px;
@@ -156,8 +157,11 @@ aside { align-self: start; scroll-margin-top: 16px; }
   padding: 16px 20px;
   color: var(--muted);
 }
-#plan-help strong { color: var(--ink); }
-#plan-help p + p { margin-top: 10px; }
+.help strong { color: var(--ink); }
+.help p + p { margin-top: 10px; }
+@media (min-width: 841px) {
+  #plan-help[popover] { position-anchor: --plan-heading; position-area: left; }
+}
 .plan-heading { display: flex; align-items: center; gap: 12px; min-height: 28px; margin-top: 8px; }
 .plan-heading h3 { margin-right: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
 .plan-heading button, .item-head .ungroup { font-size: 13px; }
@@ -244,6 +248,14 @@ dialog form > .buttons:last-child { margin-top: 24px; }
 #cookie-tabs { display: flex; gap: 18px; }
 #cookie-tabs button { border: 0; padding: 4px 0; color: var(--muted); }
 #cookie-tabs button:enabled:hover { color: var(--blue); }
+#cookie-help[popover] {
+  position-try-order: normal;
+  max-height: calc(max(100%, 50dvh - 16px) - 20px);
+}
+@media (min-width: 1200px) {
+  #account-dialog { anchor-name: --account-editor; }
+  #cookie-help[popover] { position-anchor: --account-editor; position-area: right; }
+}
 #show-cookies { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
 #show-cookies:not(:hover) { border-color: transparent; }
 #show-cookies[aria-pressed=false] line { display: none; }
@@ -355,13 +367,7 @@ dialog form > .buttons:last-child { margin-top: 24px; }
 }
 @media (max-width: 840px) {
   .catalog-grid, #settings-page { grid-template-columns: minmax(0, 1fr); }
-  #plan-help-button { width: 32px; height: 32px; }
-  #plan-help[popover] {
-    position-anchor: auto;
-    position-area: top;
-    position-try-fallbacks: flip-block;
-    position-try-order: most-height;
-  }
+  .help-button { width: 32px; height: 32px; }
   .scope { gap: 12px 16px; }
   .scope .buttons { margin-left: auto; }
   #jump { display: inline; }
@@ -406,4 +412,11 @@ dialog form > .buttons:last-child { margin-top: 24px; }
   #setup-check { flex: 1; }
   .legend { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
   button { padding-inline: 10px; }
+}
+@media (max-width: 360px) {
+  #cookies > .buttons { column-gap: 5px; }
+  #cookie-tabs { gap: 10px; }
+  #cookie-tabs button { font-size: 13px; }
+  #cookie-status { font-size: 12px; }
+  #cookie-help-button { width: 28px; height: 28px; }
 }

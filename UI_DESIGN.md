@@ -28,6 +28,8 @@ Keep the account name and **Course tables** visible in both modes. The tabs chan
 
 Open the editor on **Paste cookies** with the paste box focused. After a complete paste, clear the raw text, show the cookie count and focus the name if it is empty. An incomplete or ambiguous paste leaves both values untouched.
 
+Keep a **?** button beside the cookie tabs in both modes. Name the configured registrar in the instructions so students can find the right site in DevTools. Show how to copy the cookie table first, then the request header. Place help beside the dialog when there is room, or above or below the button on smaller screens.
+
 In **Manual**, replace the count with one eye button that reveals or masks both draft values. Start masked. Returning to **Paste cookies** hides the values and keeps the draft. Reopening the editor clears the draft and leaves saved cookies on the server.
 
 Keep **Fetch** next to **Add table** in the account editor. Append missing rows in place and report the number added. The existing Save and Cancel controls apply to fetched and manually entered rows alike.
@@ -109,3 +111,4 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.
 4. Add `g1` and `g2`, choose **Group choices** and check both. Visit **Enrollment** and **Settings**. Starting a run and saving must be unavailable. Follow the **Catalog** link back to the checked choices. Press Escape to cancel, then repeat and click **Group**. Review should now show a single entry for the two alternatives.
 5. In **Catalog**, drag the group above `g3`, then drag `g2` above `g1` inside it. Try dropping `g2` outside its group. The first entry should still be the group with `g2` first. Save the plan, reload and confirm the order in **Review**.
+6. In **Settings → Add account**, paste `JSESSIONID=demo-student; SERVERNAME=demo-node`. Open **?** and check that it names the simulator host. Press Escape, switch to **Manual** and reveal both values. Open and dismiss help again. The draft and the dialog size should stay the same.
