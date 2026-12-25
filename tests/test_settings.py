@@ -57,7 +57,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_enrollment_limit_is_optional_and_saved_as_an_integer(self):
         view = self.create()
-        self.assertEqual(view["maxAttempts"], 5)
+        self.assertEqual(view["maxAttempts"], 10)
         before = self.settings.read()[0]
         self.assertNotIn("MAX_ATTEMPTS", before)
         self.assertEqual(self.save(action="enrollment", maxAttempts=2)["maxAttempts"], 2)

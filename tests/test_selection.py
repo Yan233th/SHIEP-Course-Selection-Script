@@ -160,7 +160,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_endless_waits_for_a_seat_but_moves_on_after_a_restriction(self):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11", "12"]]}]
-        run = Selection({}, [user], endless=True)
+        run = Selection({"MAX_ATTEMPTS": 5}, [user], endless=True)
         self.select.side_effect = (
             [EamsError("full", "full")] * 6
             + [EamsError("network", "timeout")] * 6
@@ -182,7 +182,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 self.select.side_effect = EamsError(code, code)
                 await run.run(lambda item: None)
                 self.assertEqual({call.args[1] for call in self.select.await_args_list}, {"10"})
-                self.assertEqual(self.select.await_count, 1 if code in {"unknown", "expired", "proxy", "tls"} else 5)
+                self.assertEqual(self.select.await_count, 1 if code in {"unknown", "expired", "proxy", "tls"} else 10)
                 self.assertEqual(run.courses[0].status, code)
 
     async def test_auth_failure_skips_pending(self):
@@ -282,7 +282,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_progressive_order_is_shared_by_errors_and_full_replies(self):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["a", "b"], *"1234567"]}]
-        run = Selection({}, [user])
+        run = Selection({"MAX_ATTEMPTS": 5}, [user])
         failures = iter(["network", "full", "unavailable", "full", "full", "full", "full"])
 
         async def submit(profile, course):

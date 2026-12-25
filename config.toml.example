@@ -1,6 +1,6 @@
 # Standard mode, per choice. Full replies and request errors count separately.
 # Waiting for enrollment to open never counts.
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = 10
 
 # Proxy Configuration
 USE_PROXY = false  # Set to true to enable SOCKS5 proxy globally

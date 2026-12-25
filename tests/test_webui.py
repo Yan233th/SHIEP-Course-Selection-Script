@@ -283,8 +283,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             run = (await self.event(events, "finished"))["run"]
         group, = run["courses"]
         self.assertEqual((group["id"], group["status"]), ("g2", "selected"))
-        self.assertEqual(group["previous"], [[5, "full"]])
-        self.assertEqual(group["receipts"], ["full"] * 5 + ["selected"])
+        limit = self.config["maxAttempts"]
+        self.assertEqual(group["previous"], [[limit, "full"]])
+        self.assertEqual(group["receipts"], ["full"] * limit + ["selected"])
         self.assertIn("general / g4: Course full. Trying g2 next", run["log"][-2])
         self.assertIn("general / g2  Enrolled", run["log"][-1])
         self.assertEqual(group["choices"][1]["teacher"], "周遥")
@@ -439,7 +440,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("config", action="plan", edits=[
             {"label": "林同学", "profileId": "general", "course_ids": [["g4", "g2"]]}
         ])
-        self.assertEqual(self.config["maxAttempts"], 5)
+        self.assertEqual(self.config["maxAttempts"], 10)
         await self.post("config", action="enrollment", maxAttempts=0, status=400)
         await self.post("config", action="enrollment", maxAttempts=2)
         self.assertEqual((await (await self.client.get("/api/config")).json())["maxAttempts"], 2)

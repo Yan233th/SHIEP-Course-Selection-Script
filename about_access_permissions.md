@@ -19,7 +19,7 @@ The registrar can list tables, activate a table, and serve lessons and seat coun
 
 [selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.
 
-A fallback group occupies one queue position. Only its current choice can be submitted. Standard mode counts full replies and request errors separately for each choice. Each limit is `MAX_ATTEMPTS` (default 5, including the first attempt). For example, a timeout followed by four full replies leaves one more chance for a seat. **Keep trying** (`--endless`) removes both limits.
+A fallback group occupies one queue position. Only its current choice can be submitted. Standard mode counts full replies and request errors separately for each choice. Each limit is `MAX_ATTEMPTS` (default 10, including the first attempt). For example, a timeout followed by nine full replies leaves one more chance for a seat. **Keep trying** (`--endless`) removes both limits.
 
 | Result | Action |
 | --- | --- |

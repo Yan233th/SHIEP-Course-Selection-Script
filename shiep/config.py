@@ -12,7 +12,7 @@ import tomli_w
 
 DEFAULT_ORIGIN = "https://jw.shiep.edu.cn"
 DEFAULT_PROJECT_ID = "1"
-DEFAULT_MAX_ATTEMPTS = 5
+DEFAULT_MAX_ATTEMPTS = 10
 
 
 class ConfigError(Exception):
