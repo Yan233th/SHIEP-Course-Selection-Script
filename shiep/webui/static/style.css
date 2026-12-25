@@ -244,6 +244,9 @@ dialog form > .buttons:last-child { margin-top: 24px; }
 #cookie-tabs { display: flex; gap: 18px; }
 #cookie-tabs button { border: 0; padding: 4px 0; color: var(--muted); }
 #cookie-tabs button:enabled:hover { color: var(--blue); }
+#show-cookies { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+#show-cookies:not(:hover) { border-color: transparent; }
+#show-cookies[aria-pressed=false] line { display: none; }
 /* Both panels size the same row, so switching tabs leaves the dialog in place. */
 #cookies [role=tabpanel] { grid-area: 2 / 1; }
 #cookies [inert] { visibility: hidden; }

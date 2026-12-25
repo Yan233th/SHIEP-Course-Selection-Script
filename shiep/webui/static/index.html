@@ -215,15 +215,23 @@
             <button type="button" role="tab" id="manual-tab" aria-controls="manual-panel" aria-selected="false" tabindex="-1">Manual</button>
           </div>
           <span class="note push" id="cookie-status" role="status"></span>
+          <button type="button" class="push" id="show-cookies" aria-label="Show cookie values" aria-pressed="false" hidden>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12Z"/>
+              <circle cx="12" cy="12" r="3"/>
+              <line x1="4" y1="4" x2="20" y2="20"/>
+            </svg>
+          </button>
         </div>
         <div role="tabpanel" id="paste-panel" aria-labelledby="paste-tab">
           <textarea id="cookie-header" rows="2" autofocus spellcheck="false" autocapitalize="off"
                     aria-label="Paste cookies" aria-describedby="cookie-error"></textarea>
           <p id="cookie-error" class="notice" role="alert"></p>
         </div>
-        <div role="tabpanel" id="manual-panel" aria-labelledby="manual-tab" class="fields" inert>
-          <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off"></label>
-          <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off"></label>
+        <div role="tabpanel" id="manual-panel" aria-labelledby="manual-tab" class="fields" spellcheck="false" inert>
+          <label>JSESSIONID<input name="JSESSIONID" type="password" autocomplete="off" autocapitalize="off" autocorrect="off"></label>
+          <label>SERVERNAME<input name="SERVERNAME" type="password" autocomplete="off" autocapitalize="off" autocorrect="off"></label>
         </div>
       </div>
       <section id="editor-tables" aria-labelledby="tables-title">

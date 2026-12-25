@@ -26,7 +26,9 @@ Use the same column widths in Settings. List each account once on the left. Stac
 
 Keep the account name and **Course tables** visible in both modes. The tabs change only how cookies are entered. Give both panels the same grid cell so the taller panel sets the height and switching tabs keeps the dialog and its controls in place.
 
-Open the editor on **Paste cookies** with the paste box focused. After a complete paste, clear the raw text, show the cookie count and focus the name if it is empty. **Manual** shows the same two values in masked fields. Switching tabs keeps the draft. An incomplete or ambiguous paste leaves both values untouched.
+Open the editor on **Paste cookies** with the paste box focused. After a complete paste, clear the raw text, show the cookie count and focus the name if it is empty. An incomplete or ambiguous paste leaves both values untouched.
+
+In **Manual**, replace the count with one eye button that reveals or masks both draft values. Start masked. Returning to **Paste cookies** hides the values and keeps the draft. Reopening the editor clears the draft and leaves saved cookies on the server.
 
 Keep **Fetch** next to **Add table** in the account editor. Append missing rows in place and report the number added. The existing Save and Cancel controls apply to fetched and manually entered rows alike.
 

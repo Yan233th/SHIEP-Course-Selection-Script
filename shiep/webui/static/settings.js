@@ -6,6 +6,7 @@ const checks = new Map();
 const cookieNames = ['JSESSIONID', 'SERVERNAME'];
 const cookieTabs = $('cookie-tabs').children;
 const paste = $('cookie-header');
+const showCookies = $('show-cookies');
 let editing;
 
 function syncCookies(error = '') {
@@ -20,6 +21,12 @@ function syncCookies(error = '') {
   notice('cookie-error', error, 'error');
 }
 
+function setCookieVisibility(visible) {
+  for (const key of cookieNames) form.elements[key].type = visible ? 'text' : 'password';
+  showCookies.ariaPressed = String(visible);
+  showCookies.title = visible ? 'Hide cookie values' : 'Show cookie values';
+}
+
 function selectCookieTab(selected) {
   for (const tab of cookieTabs) {
     const active = tab === selected;
@@ -27,6 +34,10 @@ function selectCookieTab(selected) {
     tab.tabIndex = active ? 0 : -1;
     $(tab.getAttribute('aria-controls')).inert = !active;
   }
+  const manual = selected === $('manual-tab');
+  $('cookie-status').hidden = manual;
+  showCookies.hidden = !manual;
+  if (!manual) setCookieVisibility(false);
 }
 
 function fillCookies(text) {
@@ -208,6 +219,7 @@ export function initSettings({task, save, savePlan}) {
   $('validate-all').onclick = () => validate({});
   $('save-pending').onclick = savePending;
   $('add-account').onclick = () => editAccount();
+  showCookies.onclick = () => setCookieVisibility(showCookies.ariaPressed !== 'true');
   for (const tab of cookieTabs) tab.onclick = () => selectCookieTab(tab);
   $('cookie-tabs').onkeydown = event => {
     let tab;
@@ -223,7 +235,7 @@ export function initSettings({task, save, savePlan}) {
   $('cookies').oninput = event => {
     notice('edit-status');
     if (event.target !== paste) return syncCookies();
-    // Only the two masked fields are submitted, even while their panel is inactive.
+    // Only the two named fields are submitted, even while their panel is inactive.
     const text = paste.value;
     if (!text) return;
     paste.value = '';
