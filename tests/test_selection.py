@@ -43,6 +43,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("Success", "selected"),
             ("已经选过", "already"),
             ("操作失败:已经选过", "already"),
+            ("操作失败:您已经选过该门课程", "already"),
+            ("<td><div>该课程已经选过了</div></td>", "already"),
             ("<p>您已经选过该课程了。</p>", "already"),
             ("已选过该课程", "already"),
             ("已选过&nbsp;该教学班", "already"),
@@ -56,7 +58,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selection_receipt(text)[0], "selected")
 
     def test_opening_notices_only_apply_to_submissions(self):
-        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始", "不在选课时间"):
+        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始，请稍后再试", "不在选课时间"):
             with self.subTest(text=text):
                 check_response(200, text, 0, submitting=False)
                 with self.assertRaises(EamsError) as caught:
@@ -78,10 +80,13 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         for text, code in (
             ("选课失败：不符合选课条件", "rejected"),
             ("选课失败：学分超过上限", "rejected"),
+            ("操作失败:已达到选课学分上限", "rejected"),
             ("选课失败：学分限制", "rejected"),
             ("选课学分已满", "rejected"),
             ("选课失败：与其他教学班时间冲突", "conflict"),
             ("上课时间冲突", "conflict"),
+            ("操作失败:选课时间冲突", "conflict"),
+            ("与已选课程上课时间发生冲突", "conflict"),
             ("该教学班人数已满", "full"),
             ("本课程选课人数已经达到上限", "full"),
             ("选课失败", "error"),
@@ -89,6 +94,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("Error", "error"),
             ("名额已满", "full"),
             ("选课人数已达到上限", "full"),
+            ("操作失败:选课人数达到上限", "full"),
+            ("操作失败:选课人数已经达到限制", "full"),
+            ("该课程已选人数已达上限", "full"),
+            ("<td>该课程已达<span>选课人数上限</span></td>", "full"),
             ("选课失败：已达到人数上限", "full"),
             ("已达到人数上限", "full"),
             ("服务暂不可用（503）", "unavailable"),
@@ -97,14 +106,30 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("超过容量上限", "full"),
             ("达到上限", "unknown"),
         ):
-            with self.subTest(text=text), self.assertRaises(EamsError) as caught:
-                selection_receipt(text)
-            self.assertEqual(caught.exception.code, code)
+            with self.subTest(text=text):
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text)
+                self.assertEqual(caught.exception.code, code)
+
+    def test_gateway_errors_in_http_200_keep_the_server_delay(self):
+        for text in (
+            "503",
+            "503 Service Unavailable",
+            "<title>503 Service Temporarily Unavailable</title><h1>503 Service Temporarily Unavailable</h1>",
+            "服务暂不可用（503）",
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text, delay=12)
+                self.assertEqual(caught.exception.code, "unavailable")
+                self.assertEqual(caught.exception.retry_after, 12)
 
     def test_ambiguous_replies_cannot_trigger_a_second_enrollment(self):
         for text, code in (
             ("选课成功，学分已达上限", "unknown"),
             ("选课成功！本教学班人数已满", "unknown"),
+            ("选课成功！下一轮选课尚未开始", "unknown"),
+            ("请确认是否不在选课时间", "unknown"),
             ("请确认是否与其他课程冲突", "unknown"),
             ("未能查询人数上限", "unknown"),
             ("无法判断名额是否已满", "unknown"),
@@ -113,6 +138,12 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("已满足选课条件", "unknown"),
             ("您已满足该课程的先修要求", "unknown"),
             ("未发现时间冲突", "unknown"),
+            ("未发现选课时间冲突", "unknown"),
+            ("是否已达到选课学分上限？", "unknown"),
+            ("选课人数未达到上限", "unknown"),
+            ("操作成功，但选课人数达到上限", "unknown"),
+            ("课程号503", "unknown"),
+            ("503 Service Unavailable，选课成功", "unknown"),
             ("与其他课程无时间冲突", "unknown"),
             ("选课结果处理中，请留意时间冲突提示", "unknown"),
             ("该课程您已经选过，当前名额已满", "unknown"),
@@ -123,9 +154,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("检查课程冲突时发生错误", "error"),
             ("获取学分限制失败", "error"),
         ):
-            with self.subTest(text=text), self.assertRaises(EamsError) as caught:
-                selection_receipt(text)
-            self.assertEqual(caught.exception.code, code)
+            with self.subTest(text=text):
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text)
+                self.assertEqual(caught.exception.code, code)
 
     def test_never_assume_success(self):
         for text in (
