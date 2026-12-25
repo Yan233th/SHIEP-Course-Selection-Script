@@ -244,14 +244,10 @@ function chosen() {
   return plans.filter(c => selected.has(c.label));
 }
 
-function runOptions() {
-  const labels = [...new Set(chosen().map(c => c.label))];
-  return {labels, endless: $('endless').checked, previous: state.run?.id ?? null};
-}
-
 function sync() {
   const disabled = planLocked() || !chosen().length;
   $('start').disabled = disabled || !state.connected || !$('missing').hidden;
+  $('rehearse').textContent = state.edits.size ? 'Save and test' : 'Test run';
   $('rehearse').disabled = $('submit-run').disabled = $('start').disabled;
   $('check-all').disabled = disabled;
   $('run-options').inert = $('preview').inert = state.busy;
@@ -412,6 +408,13 @@ function showCheck() {
 }
 
 export function initBoard({task, savePlan, changed, checkCounts}) {
+  async function startRun(endpoint) {
+    const labels = [...new Set(chosen().map(c => c.label))];
+    const options = {labels, endless: $('endless').checked, previous: state.run?.id ?? null};
+    if (state.edits.size) await savePlan();
+    return api(endpoint, options);
+  }
+
   $('run-page').addEventListener('focusin', event => closeDetail(event.target));
   $('all-accounts').onchange = event => {
     selected.clear();
@@ -435,11 +438,8 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   $('rehearse').onclick = () => {
     if (state.run && !state.run.rehearsal &&
         !confirm('Replace the last run on this board with a test run? No courses will be submitted.')) return;
-    const data = runOptions();
-    const edits = [...state.edits.values()].filter(edit => selected.has(edit.label));
-    if (edits.length) data.edits = edits;
     task('check-status', 'Checking access…', async () => {
-      await api('rehearsals', data);
+      await startRun('rehearsals');
       notice('check-status');
     });
   };
@@ -459,13 +459,11 @@ export function initBoard({task, savePlan, changed, checkCounts}) {
   $('confirm-form').onsubmit = event => {
     event.preventDefault();
     if ($('submit-run').disabled || !$('confirm-run').open) return;
-    const data = runOptions();
     task('confirm-status', 'Submitting…', async () => {
-      if (state.edits.size) await savePlan();
-      await api('runs', data);
+      const {id} = await startRun('runs');
       $('confirm-run').close();
       notice('confirm-status');
-      if (state.run && state.run.id !== data.previous) showLive();
+      if (state.run?.id === id) showLive();
     });
   };
   $('stop').onclick = async () => {

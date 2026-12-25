@@ -314,17 +314,18 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(counts["g1"]["enrolled"], 35)
         self.assertEqual(counts["g2"]["enrolled"], 22)
 
-    async def test_rehearsal_checks_a_draft_without_saving_or_submitting_it(self):
+    async def test_rehearsal_checks_the_saved_plan_without_changing_or_submitting_it(self):
         label = "陈同学"
-        edit = {"label": label, "profileId": "general", "course_ids": ["g1"]}
-        before = await self.post("config", action="plan", edits=[edit])
-        draft = {**edit, "course_ids": [["g2", "g3"], "m1"]}
+        before = await self.post("config", action="plan", edits=[
+            {"label": label, "profileId": "general", "course_ids": [["g2", "g3"]]},
+            {"label": "林同学", "profileId": "general", "course_ids": ["m1"]},
+        ])
         counts = await self.post("check")
         with (
             patch.object(Registrar, "select") as submit,
             patch("shiep.rehearsal.random", side_effect=[0.1, 0.9]),
         ):
-            result = await self.post("rehearsals", status=201, labels=[label], edits=[draft])
+            result = await self.post("rehearsals", status=201, labels=[label, "林同学"])
             async with self.client.get("/api/events") as events:
                 run = (await self.event(events, "finished"))["run"]
             submit.assert_not_awaited()
@@ -344,7 +345,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             live = (await self.event(events, "finished"))["run"]
         self.assertFalse(live["rehearsal"])
         course, = live["courses"]
-        self.assertEqual((course["id"], course["status"]), ("g1", "selected"))
+        self.assertEqual((course["id"], course["status"]), ("g2", "selected"))
 
     async def test_rehearsal_request_cannot_be_mistaken_for_a_submission(self):
         label = "林同学"
@@ -354,7 +355,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("runs", status=400, labels=[label], rehearsal=True)
             await self.post("runs", status=400, labels=[label], edits=[edit])
             await self.post("rehearsals", status=409, labels=[label], revision="stale")
-            await self.post("rehearsals", status=400, labels=[label], edits=[{**edit, "course_ids": [[]]}])
+            await self.post("rehearsals", status=400, labels=[label], edits=[edit])
             request.assert_not_awaited()
         async with self.client.get("/api/events") as events:
             self.assertIsNone((await self.event(events))["run"])
@@ -362,6 +363,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def test_stop_a_rehearsal_during_activation(self):
         label = "林同学"
         edit = {"label": label, "profileId": "major", "course_ids": ["m1"]}
+        await self.post("config", action="plan", edits=[edit])
         active, release = asyncio.Event(), asyncio.Event()
 
         async def activate(client, profile):
@@ -369,7 +371,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await release.wait()
 
         with patch.object(Registrar, "activate", activate), patch.object(Registrar, "lessons") as lessons:
-            result = await self.post("rehearsals", status=201, labels=[label], edits=[edit])
+            result = await self.post("rehearsals", status=201, labels=[label])
             try:
                 async with asyncio.timeout(2):
                     await active.wait()

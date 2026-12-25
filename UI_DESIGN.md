@@ -67,6 +67,8 @@ In the submission dialog, name the destination, list the selected accounts and c
 
 Place **Test run** beside **Start run** as a separate secondary button. Both labels end in *run* because the actions share the same plan and board. Leading with *Test* signals practice in plain English, even to students unfamiliar with the term *dry run*.
 
+When the plan has unsaved changes, label the test button **Save and test** and the live confirmation **Save and submit**. Both actions start from the saved plan so reloading after a test keeps the courses the student just checked.
+
 Students may reopen the board hours later. Keep **Test run** and **No courses submitted** visible through completion and reload so a green strip cannot be mistaken for enrollment. In a test, green means every ID in the entry was found. Use amber dots for simulated conflicts and full courses so red still flags a real check failure. Label simulated attempts in the details and keep the latest seat counts intact.
 
 ## Corners
@@ -106,7 +108,7 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 
 ## Review with the simulator
 
-1. Start a [fresh simulator](README.md#local-simulator) at phone width. Load the courses and add `g3` and `m1`. Check that **View plan** reaches both tables and that the long title of `g3` leaves room for the instructor on the board.
+1. Start a [fresh simulator](README.md#local-simulator) at phone width. Load the courses and add `g3` and `m1`. Check that **View plan** reaches both tables and that the long title of `g3` leaves room for the instructor on the board. Choose **Save and test**. After the test, reload and open **Review plan**. Both courses should remain and the button should read **Test run**.
 2. Run in standard mode. The first attempt for `g3` returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.
 4. Add `g1` and `g2`, choose **Group choices** and check both. Visit **Enrollment** and **Settings**. Starting a run and saving must be unavailable. Follow the **Catalog** link back to the checked choices. Press Escape to cancel, then repeat and click **Group**. Review should now show a single entry for the two alternatives.
