@@ -373,7 +373,6 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
   function drawSelected() {
     if (state.grouping) return;
     const courses = state.account ? coursesFor(state.account) : [];
-    const open = new Set(Array.from($('selected').querySelectorAll('details[open]'), node => node.dataset.key));
     $('selected').replaceChildren();
     let low = 0, high = 0, unknown = 0;
     for (const table of state.account?.tables ?? []) {
@@ -409,15 +408,14 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
         options.forEach((course, j) => {
           const title = course.name || 'ID ' + course.id;
           const id = course.name && 'Course ID ' + course.id;
-          const number = courseNumber(course);
-          const seats = capacity(course);
-          const description = meta(title, course.teacher, number || id);
-          const subtitle = el('span', 'meta', meta(course.teacher, creditLabel(course.credits), seats.text.replace(' ', '\u00a0')));
-          if (number) subtitle.append(el('span', '', number));
-          const info = courseInfo(el('strong', '', choices ? (j + 1) + '. ' + title : title),
-            subtitle, meta(course.type, seats.count), [id, 'Table ID ' + item.profileId]);
-          info.dataset.key = JSON.stringify([item.label, item.profileId, course.id]);
-          info.open = open.has(info.dataset.key);
+          const description = meta(title, course.teacher, courseNumber(course) || id);
+          const info = el('div', 'plan-info');
+          info.append(
+            el('strong', '', choices ? (j + 1) + '. ' + title : title),
+            el('span', 'course-number', course.no),
+            el('span', 'note', meta(course.teacher, creditLabel(course.credits))),
+            el('span', 'note', capacity(course).text),
+          );
           const block = choices ? el('div', 'plan-course') : row;
           const head = choices
             ? itemHead(block, info, description, j, options.length, to => move(table, i, to, j))

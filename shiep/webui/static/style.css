@@ -172,9 +172,17 @@ aside { align-self: start; scroll-margin-top: 16px; }
 .choices .plan-course { padding: 6px 0 2px; }
 .fallback-group > .item-head strong { margin-right: auto; font-size: 13px; color: var(--muted); }
 .item-head { gap: 6px; }
-.plan-course .item-head { align-items: flex-start; }
-.item-head .info { flex: 1; min-width: 0; }
-.item-head strong { font-size: 15px; }
+.item-head strong { font-size: 15px; text-wrap: balance; }
+.plan-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  align-items: baseline;
+  gap: 2px 10px;
+  flex: 1;
+  min-width: 0;
+}
+.plan-info > :nth-child(even) { text-align: right; }
+.course-number { font-size: 14px; overflow-wrap: anywhere; user-select: all; }
 .item-head .remove, .grip, .item-head .position {
   flex: none;
   width: var(--handle);
