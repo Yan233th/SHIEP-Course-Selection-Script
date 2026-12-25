@@ -38,6 +38,8 @@ On each deferral, multiply the choice's penalty by 1.2, starting at 1. The integ
 
 Entry and activation retry temporary connection, server and rate-limit errors in place with a separate limit for each page. An entry failure stops that account. A failed table can be skipped while other activated tables proceed. A server-specified `Retry-After` delays the whole account, even when the current choice has exhausted its attempts.
 
+SOCKS5 replies reporting an unreachable network or host, a refused connection or an expired TTL count as network errors. HTTP `CONNECT` replies 502, 503 and 504 follow the same retry rules. Proxy authentication and policy denials stop the account even with **Keep trying**.
+
 A timeout can occur after the registrar has accepted a request. Retrying may then return “already enrolled”. If a later reply instead triggers a fallback, both courses could be enrolled. Check the portal after an interrupted or uncertain run.
 
 ## Web lifecycle

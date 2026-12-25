@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock
 
-from aiohttp_socks import ProxyTimeoutError
+from aiohttp_socks import ProxyError, ProxyTimeoutError
 
 from shiep.course_data import (
     course_info,
@@ -94,6 +94,21 @@ class CourseDataTests(unittest.TestCase):
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
+        registrar = Registrar({}, {})
+        registrar.session = Mock()
+        for reply, code in (
+            (0x03, "network"), (0x04, "network"), (0x05, "network"), (0x06, "network"),
+            (502, "network"), (503, "network"), (504, "network"),
+            (0x02, "proxy"), (407, "proxy"), (None, "proxy"),
+        ):
+            with self.subTest(reply=reply):
+                registrar.session.request.side_effect = ProxyError("proxy reply", error_code=reply)
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "10")
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(caught.exception.transient, code == "network")
+
     async def test_incomplete_proxy_handshake_is_retryable_at_entry(self):
         registrar = Registrar({}, {})
         registrar.session = Mock()

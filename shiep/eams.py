@@ -190,6 +190,9 @@ class Registrar:
         except aiohttp.ClientSSLError as exc:
             raise EamsError("tls", "TLS connection failed. Check the certificate and network") from exc
         except ProxyError as exc:
+            # SOCKS5 unreachable, refused or TTL expired, and HTTP CONNECT gateway failures.
+            if exc.error_code in {0x03, 0x04, 0x05, 0x06, 502, 503, 504}:
+                raise EamsError("network", "The proxy could not reach the registrar") from exc
             raise EamsError("proxy", "Proxy connection failed. Check the proxy settings") from exc
         except (ProxyConnectionError, ProxyTimeoutError, asyncio.IncompleteReadError) as exc:
             code = "network" if submitting else "proxy"
