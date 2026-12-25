@@ -134,7 +134,7 @@ nav a:hover { color: var(--blue); }
 .course-name { font-size: 16px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
 .meta { margin-top: 3px; }
 .info summary .meta, .identifiers { display: flex; flex-wrap: wrap; column-gap: 14px; }
-.info .meta:empty { display: none; }
+.info .meta:empty, .plan-info .meta:empty { display: none; }
 .seats { text-align: right; font-size: 14px; white-space: nowrap; }
 .full { color: var(--muted); }
 .action { padding: 5px 3px; }
@@ -173,16 +173,10 @@ aside { align-self: start; scroll-margin-top: 16px; }
 .fallback-group > .item-head strong { margin-right: auto; font-size: 13px; color: var(--muted); }
 .item-head { gap: 6px; }
 .item-head strong { font-size: 15px; text-wrap: balance; }
-.plan-info {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(45%);
-  align-items: baseline;
-  gap: 2px 10px;
-  flex: 1;
-  min-width: 0;
-}
-.plan-info > :nth-child(even) { text-align: right; }
-.course-number { font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.plan-course .item-head { align-items: flex-start; }
+.plan-info { flex: 1; min-width: 0; text-wrap: balance; }
+.plan-info strong { display: block; }
+.course-number { display: inline-block; max-width: 100%; user-select: all; }
 .item-head .remove, .grip, .item-head .position {
   flex: none;
   width: var(--handle);
@@ -386,6 +380,7 @@ dialog form > .buttons:last-child { margin-top: 24px; }
   .check-row > :last-child { grid-area: 1 / 2; }
   .legend { margin-left: 0; }
   #selected { --handle: 32px; }
+  .plan-info { padding-top: 4px; }
 }
 @media (max-width: 600px) {
   .masthead { min-height: 52px; padding-top: 0; gap: 0 8px; }

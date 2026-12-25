@@ -328,6 +328,17 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     return course.no && 'No.\u00a0' + course.no;
   }
 
+  function planDetails(course) {
+    const details = el('p', 'meta');
+    const number = course.no && el('span', 'course-number', course.no);
+    for (const field of [course.teacher, creditLabel(course.credits), number, capacity(course).text]) {
+      if (!field) continue;
+      if (details.hasChildNodes()) details.append(' · ');
+      details.append(field);
+    }
+    return details;
+  }
+
   function groupChoices(table, courses) {
     const plan = ids(table);
     const list = el('ul', 'choice-picker');
@@ -410,12 +421,7 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
           const id = course.name && 'Course ID ' + course.id;
           const description = meta(title, course.teacher, courseNumber(course) || id);
           const info = el('div', 'plan-info');
-          info.append(
-            el('strong', '', choices ? (j + 1) + '. ' + title : title),
-            el('span', 'course-number', course.no),
-            el('span', 'note', meta(course.teacher, creditLabel(course.credits))),
-            el('span', 'note', capacity(course).text),
-          );
+          info.append(el('strong', '', choices ? (j + 1) + '. ' + title : title), planDetails(course));
           const block = choices ? el('div', 'plan-course') : row;
           const head = choices
             ? itemHead(block, info, description, j, options.length, to => move(table, i, to, j))
