@@ -55,6 +55,14 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         check_response(200, text, 0, submitting=True)
         self.assertEqual(selection_receipt(text)[0], "selected")
 
+    def test_opening_notices_only_apply_to_submissions(self):
+        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始", "不在选课时间"):
+            with self.subTest(text=text):
+                check_response(200, text, 0, submitting=False)
+                with self.assertRaises(EamsError) as caught:
+                    selection_receipt(text)
+                self.assertEqual(caught.exception.code, "closed")
+
     def test_other_enrollments_do_not_override_rejections(self):
         for text, code in (
             ("选课失败：已经选过该课程的其他教学班", "rejected"),
@@ -218,19 +226,17 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             call.select("8", "11"),
         ])
 
-    async def test_closed_retries_the_same_request_without_penalty_or_limit(self):
+    async def test_closed_retries_only_the_submission_without_penalty_or_limit(self):
         for endless in (False, True):
             with self.subTest(endless=endless):
                 run = Selection({"MAX_ATTEMPTS": 1}, [account()], endless=endless)
                 for request in (self.enter, self.activate, self.select):
                     request.reset_mock()
                 closed = EamsError("closed", "Not open")
-                self.enter.side_effect = [closed, closed, None]
-                self.activate.side_effect = [closed, closed, None, None]
                 self.select.side_effect = [closed, closed] + [("selected", "ok")] * 3
                 await run.run(lambda item: None)
-                self.assertEqual(self.enter.await_count, 3)
-                self.assertEqual(self.activate.await_args_list, [call("8")] * 3 + [call("9")])
+                self.enter.assert_awaited_once_with()
+                self.assertEqual(self.activate.await_args_list, [call("8"), call("9")])
                 self.assertEqual([c.args[1] for c in self.select.await_args_list], ["10"] * 3 + ["12", "11"])
                 first, second, third = run.courses
                 self.assertEqual(first.receipts, ["closed", "closed", "selected"])
@@ -239,15 +245,14 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_interrupts_wait_for_opening(self):
         run = Selection({}, [account()])
-        self.activate.side_effect = EamsError("closed", "closed", 120)
+        self.select.side_effect = EamsError("closed", "closed", 120)
         waiting = asyncio.Event()
         async with asyncio.timeout(2):
             task = asyncio.create_task(run.run(lambda item: waiting.set() if item.status == "waiting" else None))
             await waiting.wait()
             run.stop.set()
             await task
-        self.activate.assert_awaited_once_with("8")
-        self.select.assert_not_awaited()
+        self.select.assert_awaited_once_with("8", "10")
         self.assertEqual([c.status for c in run.courses], ["stopped"] * 3)
 
     async def test_table_failure_is_isolated_from_other_tables_and_lesson_attempts(self):

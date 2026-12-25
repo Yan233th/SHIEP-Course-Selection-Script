@@ -85,7 +85,6 @@ class CourseDataTests(unittest.TestCase):
             (500, "", "unavailable"),
             (502, "", "unavailable"),
             (504, "", "unavailable"),
-            (200, "当前选课不开放", "closed"),
         ]:
             with self.assertRaises(EamsError) as caught:
                 check_response(status, text, 2, submitting=True)
@@ -118,7 +117,7 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_blank_pages_are_not_valid_sessions(self):
         registrar = Registrar({}, {})
-        registrar.request = AsyncMock(return_value="  ")
+        registrar.request = AsyncMock(return_value=("  ", 0))
         with self.assertRaises(EamsError):
             await registrar.enter()
         with self.assertRaises(EamsError):

@@ -148,17 +148,11 @@ class Selection:
                 else:
                     await client.activate(profile)
             except EamsError as exc:
-                if exc.code == "closed":
-                    status = "waiting"
-                elif exc.transient:
-                    errors += 1
-                    if errors >= self.max_attempts:
-                        raise
-                    status = "retry"
-                else:
+                errors += 1
+                if not exc.transient or errors >= self.max_attempts:
                     raise
                 for item in items:
-                    self.update(item, status, str(exc))
+                    self.update(item, "retry", str(exc))
                 delay, backoff = request_delay(exc, backoff)
                 await self.wait(delay)
             else:

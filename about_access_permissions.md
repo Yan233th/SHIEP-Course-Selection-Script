@@ -10,12 +10,12 @@ The CLI and the web server call the same code in [eams.py](shiep/eams.py). Each 
 - When available, the query reads `projectId` and `semesterId` from the `qr_script` URL in that same page. It never fetches the script. Different terms across tables suppress the suggestion. Only the saved Inquiry settings control seat requests.
 - Catalog loads and direct seat checks each use the inquiry account for one `!queryStdCount.action` request across the whole project and semester. When the catalog belongs to that account, the client reuses its session. Each lookup replaces seat counts for all tables and plans in the tab. Missing counts become unknown. A failed lookup clears the counts and leaves the catalogs available.
 - Selection opens the entry, then activates each nonempty table in configuration order before submitting any courses. With multiple tables, it waits 200 ms after each activation, including the last. Each `!batchOperator.action` POST submits one lesson with a 1.5 s timeout. Selection does not fetch a catalog or seat counts.
-- A [test run](shiep/rehearsal.py) uses each selected account to open the entry and read each planned table and its lesson list once. It checks every choice against that table, including fallbacks. A closed page or a missing ID is reported immediately. After the account session closes, the [scheduler](shiep/selection.py) calls `simulate` for each attempt. This lets retries and fallbacks follow the same rules as live enrollment without contacting the registrar again. No enrollment or seat-count requests are sent. The check cannot establish eligibility or whether the registrar would accept a submission.
+- A [test run](shiep/rehearsal.py) uses each selected account to open the entry and read each planned table and its lesson list once. It checks every choice against that table, including fallbacks. An inaccessible table or a missing ID is reported immediately. After the account session closes, the [scheduler](shiep/selection.py) calls `simulate` for each attempt. This lets retries and fallbacks follow the same rules as live enrollment without contacting the registrar again. No enrollment or seat-count requests are sent. The check cannot establish eligibility or whether the registrar would accept a submission.
 - [course_data.py](shiep/course_data.py) reads JSON and common JavaScript object literals without executing remote code. Numeric strings are accepted for enrollment counts. Missing or malformed counts are reported as unknown.
 
 ## Order and retry behavior
 
-The registrar can list tables, activate a table, and serve lessons and seat counts before enrollment opens. A submission in that state can return HTTP 200 with an HTML receipt reading `操作失败:当前选课不开放`. The scheduler waits on the same lesson. Run the [local simulator](README.md#local-simulator) with `--opens-in 90` to exercise this transition.
+Opening the entry and each table prepares the server-side session even before enrollment opens. Notices on those pages do not delay activation. Only a submission can put the scheduler into a wait for opening, for example when the registrar returns HTTP 200 with an HTML receipt reading `操作失败:当前选课不开放`. Run the [local simulator](README.md#local-simulator) with `--opens-in 90` to exercise this transition.
 
 [selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.
 
@@ -23,7 +23,7 @@ A fallback group occupies one queue position. Only its current choice can be sub
 
 | Result | Action |
 | --- | --- |
-| Enrollment closed at entry, activation or submission | Repeat the same request in place until enrollment opens or the run stops. No penalty or attempt limit applies |
+| Submission reports enrollment is closed | Retry the same lesson in place until enrollment opens or the run stops. No penalty or attempt limit applies |
 | Enrolled or already enrolled | Finish the group |
 | Conflict, credit limit or eligibility restriction | Immediately move to the next choice, or finish if none remains |
 | Full | Defer the choice. At the limit, move to the next choice or finish |

@@ -78,14 +78,14 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
     if status != 200:
         code = "unknown" if submitting and status < 300 else "error"
         raise EamsError(code, f"Registrar returned HTTP {status}", delay, transient=transient)
-    if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
-        raise EamsError("closed", "Enrollment is closed", delay)
 
 
-def selection_receipt(text):
+def selection_receipt(text, delay=0):
     """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
     text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(text)))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
+    if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
+        raise EamsError("closed", "Enrollment is closed", delay)
     if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
         return "selected", "Enrolled"
 
@@ -163,7 +163,7 @@ class Registrar:
     async def __aexit__(self, *args):
         await self.session.close()
 
-    async def request(self, suffix, *, params=None, data=None, timeout=5):
+    async def request(self, suffix, *, params=None, data=None, timeout=5) -> tuple[str, float]:
         submitting = data is not None
         try:
             async with self.session.request(
@@ -175,13 +175,9 @@ class Registrar:
                 timeout=aiohttp.ClientTimeout(total=timeout),
             ) as response:
                 text = await response.text(encoding="utf-8", errors="replace")
-                check_response(
-                    response.status,
-                    text,
-                    retry_after(response.headers.get("Retry-After", "")),
-                    submitting=submitting,
-                )
-                return text
+                delay = retry_after(response.headers.get("Retry-After", ""))
+                check_response(response.status, text, delay, submitting=submitting)
+                return text, delay
         except aiohttp.ClientSSLError as exc:
             raise EamsError("tls", "TLS connection failed. Check the certificate and network") from exc
         except ProxyError as exc:
@@ -195,31 +191,31 @@ class Registrar:
             raise EamsError("network", "Connection failed or timed out. Check network or VPN") from exc
 
     async def enter(self):
-        text = await self.request(".action")
+        text, _ = await self.request(".action")
         if not text.strip():
             raise EamsError("invalid", "Empty enrollment page. Could not verify the session")
 
     async def tables(self):
-        text = await self.request("!innerIndex.action", params={"projectId": DEFAULT_PROJECT_ID})
+        text, _ = await self.request("!innerIndex.action", params={"projectId": DEFAULT_PROJECT_ID})
         return parse_profiles(text)
 
     async def activate(self, profile):
-        text = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
+        text, _ = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
         if not text.strip():
             raise EamsError("invalid", "Could not load the table. No courses submitted")
         return text
 
     async def select(self, profile, course_id):
-        text = await self.request(
+        text, delay = await self.request(
             "!batchOperator.action",
             params={"profileId": profile},
             data={"optype": "true", "operator0": f"{course_id}:true:0"},
             timeout=1.5,
         )
-        return selection_receipt(text)
+        return selection_receipt(text, delay)
 
     async def lessons(self, profile):
-        text = await self.request("!data.action", params={"profileId": profile}, timeout=10)
+        text, _ = await self.request("!data.action", params={"profileId": profile}, timeout=10)
         try:
             rows = parse_course_json(text, list)
             if any(row.get("id") in (None, "") for row in rows):
@@ -230,7 +226,7 @@ class Registrar:
 
     async def enrollments(self, project_id, semester_id):
         params = {"projectId": project_id, "semesterId": semester_id}
-        text = await self.request("!queryStdCount.action", params=params, timeout=10)
+        text, _ = await self.request("!queryStdCount.action", params=params, timeout=10)
         try:
             return seat_counts(parse_course_json(text, dict))
         except (ValueError, RecursionError) as exc:
@@ -282,7 +278,7 @@ async def catalog(config, user, profiles=None):
                 if term and term not in terms:
                     terms.append(term)
             except EamsError as exc:
-                if exc.code not in {"closed", "invalid", "error"}:
+                if exc.code not in {"invalid", "error"}:
                     raise
                 warnings.append(f"Table {profile} · {exc}")
         if not tables:

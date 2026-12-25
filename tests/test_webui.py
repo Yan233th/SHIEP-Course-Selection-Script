@@ -302,7 +302,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         async def ambiguous(client, suffix, **options):
             response = await request(client, suffix, **options)
             if suffix == "!batchOperator.action":
-                return "未发现时间冲突"
+                return "未发现时间冲突", 0
             return response
 
         with patch.object(Registrar, "request", ambiguous):

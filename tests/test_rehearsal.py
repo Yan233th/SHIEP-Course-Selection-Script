@@ -63,12 +63,12 @@ class RehearsalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((expired.status, expired.attempts), ("expired", 0))
         self.assertEqual(len(self.requests), 4)
 
-    async def test_closed_table_does_not_block_other_checks_or_wait_for_opening(self):
+    async def test_unavailable_table_does_not_block_other_checks_or_retry(self):
         self.general["course_ids"] = ["g1"]
         self.major["course_ids"] = ["m1"]
         job = Rehearsal(self.config, [self.user], endless=True)
-        with patch.object(Registrar, "activate", side_effect=[EamsError("closed", "Closed"), "ok"]):
+        with patch.object(Registrar, "activate", side_effect=[EamsError("unavailable", "503"), "ok"]):
             async with asyncio.timeout(2):
                 await job.run(lambda item: None)
-        self.assertEqual([c.status for c in job.courses], ["closed", "verified"])
+        self.assertEqual([c.status for c in job.courses], ["unavailable", "verified"])
         self.assertEqual([r[2] for r in self.requests], [{}, {"profileId": "major"}])

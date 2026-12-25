@@ -2,6 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from shiep.course_data import parse_course_json, parse_profiles, parse_term
@@ -50,8 +51,21 @@ class SimulatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("<td>操作失败:当前选课不开放</td>", await response.text())
 
     async def test_only_submissions_wait_for_opening(self):
+        @web.middleware
+        async def notices(request, handler):
+            response = await handler(request)
+            if request.path == BASE + ".action":
+                response.text += "<p>选课尚未开始</p>"
+            elif request.path == BASE + "!defaultPage.action":
+                response.text += "<script>const warning = '当前选课不开放'</script>"
+            elif request.method == "POST" and "当前选课不开放" in response.text:
+                response.headers["Retry-After"] = "15"
+            return response
+
         clock = self.enterContext(patch("simulator.server.time", return_value=1000))
-        target = await self.enterAsyncContext(TestServer(make_target(randomize=False, opens_in=10)))
+        app = make_target(randomize=False, opens_in=10)
+        app.middlewares.insert(0, notices)
+        target = await self.enterAsyncContext(TestServer(app))
         config = sample_config(str(target.make_url("/")).rstrip("/"))
         config["MAX_ATTEMPTS"] = 1
         user = config["USER_CONFIGS"][0]
@@ -69,9 +83,10 @@ class SimulatorTests(unittest.IsolatedAsyncioTestCase):
             if item.status == "waiting":
                 clock.return_value = 1010
 
-        with patch("shiep.selection.ACCOUNT_GAP", 0):
+        with patch.object(Selection, "wait", return_value=True) as wait:
             async with asyncio.timeout(3):
                 await Selection(config, [user]).run(changed)
+        wait.assert_any_await(15)
         self.assertEqual(receipts, [("g1", "closed"), ("g1", "selected"), ("910001", "selected")])
         after = await fetch_enrollments(config)
         self.assertEqual(after["g1"]["enrolled"], before["counts"]["g1"]["enrolled"] + 1)
