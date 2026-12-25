@@ -424,7 +424,12 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     $('total').textContent = unknown ? '—' : total === maximum ? total : total + '–' + maximum;
     $('total').title = unknown ? 'Credits unavailable for ' + countLabel(unknown, 'course') : '';
     const dirty = state.edits.size;
-    notice('plan-status', dirty ? 'Saving updates ' + countLabel(dirty, 'table') + ' across all accounts.' : '');
+    let scope = '';
+    if (dirty && state.config.accounts.length > 1) {
+      const labels = [...new Set(Array.from(state.edits.values(), edit => edit.label))];
+      scope = labels.length > 1 ? countLabel(labels.length, 'account') : labels[0];
+    }
+    notice('plan-status', dirty ? meta('Unsaved changes', scope, countLabel(dirty, 'table')) : '');
     sync();
   }
 
