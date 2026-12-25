@@ -133,9 +133,8 @@ nav a:hover { color: var(--blue); }
 .info summary { list-style-position: outside; }
 .course-name { font-size: 16px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
 .meta { margin-top: 3px; }
-.info summary .meta { display: block; }
+.info summary .meta, .identifiers { display: flex; flex-wrap: wrap; column-gap: 14px; }
 .info .meta:empty { display: none; }
-.identifiers { display: flex; flex-wrap: wrap; column-gap: 14px; }
 .seats { text-align: right; font-size: 14px; white-space: nowrap; }
 .full { color: var(--muted); }
 .action { padding: 5px 3px; }
@@ -171,9 +170,11 @@ aside { align-self: start; scroll-margin-top: 16px; }
 #selected { --handle: 24px; }
 .choices { margin-left: calc(var(--handle) / 2 - 1px); padding-left: 8px; border-left: 2px solid var(--rule); }
 .choices .plan-course { padding: 6px 0 2px; }
-.fallback-group > .item-head strong { font-size: 13px; color: var(--muted); }
+.fallback-group > .item-head strong { margin-right: auto; font-size: 13px; color: var(--muted); }
 .item-head { gap: 6px; }
-.item-head strong { margin-right: auto; font-size: 15px; }
+.plan-course .item-head { align-items: flex-start; }
+.item-head .info { flex: 1; min-width: 0; }
+.item-head strong { font-size: 15px; }
 .item-head .remove, .grip, .item-head .position {
   flex: none;
   width: var(--handle);
@@ -181,7 +182,6 @@ aside { align-self: start; scroll-margin-top: 16px; }
   padding: 0;
   font-size: 16px;
 }
-.item-head:has(.grip) + .meta { margin-left: calc(var(--handle) + 6px); }
 .grip {
   border-color: transparent;
   background: transparent;

@@ -36,6 +36,8 @@ Keep **Fetch** next to **Add table** in the account editor. Append missing rows 
 
 At 840px and narrower, stack the columns and provide **View plan** to jump to the course plan. On the board, move table headings above their courses. Wrap the list and keep each course on one line.
 
+In **Course plan**, show the instructor, credits, available seats and course number for each choice. Expand the entry in place for its category, enrollment count, course ID and table ID. Keep the handle and remove button outside the disclosure. When the catalog is unavailable, identify the course by ID.
+
 Show **Group choices** next to a table name when it has at least two plan entries. Let students select alternatives in place. Preserve plan order and put the group at the first selected position. Keep group controls above the indented choices. **Ungroup** keeps every course.
 
 Use one six-dot handle on the left of each movable row. Keeping the drag target separate from the title leaves room for long names and lets students scroll by swiping the text. The group handle moves the whole entry within its table. Indented handles change only the order of choices within that group.
@@ -112,5 +114,5 @@ Serve local HTML, CSS and JavaScript modules without a build step. For live upda
 2. Run in standard mode. The first attempt for `g3` returns HTTP 503. After the retry, expect an amber dot, a green dot and a pale green strip. Open the course and check that the successful second attempt appears above the first.
 3. Click each course in turn, then click the last one again to close its details. Tab to a course, press Enter to open it and Escape to return. Resize the window with a course popover or a tall account dialog open. Check that corners stay symmetric and the controls remain reachable.
 4. Add `g1` and `g2`, choose **Group choices** and check both. Visit **Enrollment** and **Settings**. Starting a run and saving must be unavailable. Follow the **Catalog** link back to the checked choices. Press Escape to cancel, then repeat and click **Group**. Review should now show a single entry for the two alternatives.
-5. In **Catalog**, drag the group above `g3`, then drag `g2` above `g1` inside it. Try dropping `g2` outside its group. The first entry should still be the group with `g2` first. Save the plan, reload and confirm the order in **Review**.
+5. In **Catalog**, expand `GE101.02` in **Course plan** and check that it shows course ID `g2`. Drag the group above `g3`, then drag `g2` above `g1` inside it. The details should stay open on `g2`. Try dropping `g2` outside its group. The first entry should still be the group with `g2` first. Save the plan, reload and confirm the order in **Review**.
 6. In **Settings → Add account**, paste `JSESSIONID=demo-student; SERVERNAME=demo-node`. Open **?** and check that it names the simulator host. Press Escape, switch to **Manual** and reveal both values. Open and dismiss help again. The draft and the dialog size should stay the same.

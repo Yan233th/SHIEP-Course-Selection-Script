@@ -91,6 +91,15 @@ function syncExpansion() {
   toggleDetails.textContent = allOpen ? 'Collapse all' : 'Expand all';
 }
 
+function courseInfo(title, subtitle, detail, identifiers) {
+  const info = el('details', 'info'), summary = el('summary');
+  summary.append(title, subtitle);
+  const labels = el('p', 'meta identifiers');
+  for (const value of identifiers) if (value) labels.append(el('span', '', value));
+  info.append(summary, el('p', 'meta', detail), labels);
+  return info;
+}
+
 function drawResults(reset = true) {
   if (reset) page = 0;
   const query = search.value.trim().toLowerCase();
@@ -121,21 +130,17 @@ function drawResults(reset = true) {
   $('results').replaceChildren(...slice.map(course => {
     const {id, name, no, teacher, type, credits, profileId} = course;
     const seats = capacity(course);
-    const row = el('li', 'row'), info = el('details', 'info'), summary = el('summary');
+    const row = el('li', 'row');
+    const profileName = !profile.value ? tableName(tableFor(profileId)) : '';
+    const info = courseInfo(el('span', 'course-name', name || 'Course ID ' + id),
+      el('span', 'meta', meta(teacher, profileName, creditLabel(credits))), meta(type, seats.count),
+      [name && 'Course ID ' + id, no && 'Course no. ' + no, 'Table ID ' + profileId]);
     info.open = expanded.has(course);
     info.ontoggle = () => {
       if (!info.isConnected || info.open === expanded.has(course)) return;
       setExpanded(course, info.open);
       syncExpansion();
     };
-    const profileName = !profile.value ? tableName(tableFor(profileId)) : '';
-    summary.append(el('span', 'course-name', name || 'Course ID ' + id),
-      el('span', 'meta', meta(teacher, profileName, creditLabel(credits))));
-    const identifiers = el('p', 'meta identifiers');
-    if (name) identifiers.append(el('span', '', 'Course ID ' + id));
-    if (no) identifiers.append(el('span', '', 'Course no. ' + no));
-    identifiers.append(el('span', '', 'Table ID ' + profileId));
-    info.append(summary, el('p', 'meta', meta(type, seats.count)), identifiers);
     const action = el('button', 'action');
     action.dataset.id = id;
     action.dataset.profile = profileId;
@@ -310,13 +315,17 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     (target ?? $('add-ids')).focus();
   }
 
-  function itemHead(row, title, description, index, length, change) {
+  function itemHead(row, content, description, index, length, change) {
     const head = el('div', 'item-head');
     if (length > 1) head.append(reorderGrip(row, description, index, length, change));
     const remove = button('×', 'Remove ' + description, () => change(null));
     remove.classList.add('remove');
-    head.append(el('strong', '', title), remove);
+    head.append(content, remove);
     return head;
+  }
+
+  function courseNumber(course) {
+    return course.no && 'No.\u00a0' + course.no;
   }
 
   function groupChoices(table, courses) {
@@ -325,7 +334,8 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
     const boxes = courses.map(item => {
       const row = el('li'), label = el('label', 'check'), box = el('input');
       box.type = 'checkbox';
-      const titles = choicesFor(item).map(c => meta(c.name, c.teacher, 'ID ' + c.id));
+      const titles = choicesFor(item).map(c =>
+        meta(c.name, c.teacher, creditLabel(c.credits), courseNumber(c) || 'ID ' + c.id));
       label.append(box, el('span', '', titles.join(' → ')));
       row.append(label);
       list.append(row);
@@ -363,6 +373,7 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
   function drawSelected() {
     if (state.grouping) return;
     const courses = state.account ? coursesFor(state.account) : [];
+    const open = new Set(Array.from($('selected').querySelectorAll('details[open]'), node => node.dataset.key));
     $('selected').replaceChildren();
     let low = 0, high = 0, unknown = 0;
     for (const table of state.account?.tables ?? []) {
@@ -382,7 +393,8 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
         let choices;
         if (item.choices) {
           const name = 'choices for ' + (options[0].name || options[0].id);
-          const head = itemHead(row, 'Choose one of ' + options.length, name, i, plan.length, to => move(table, i, to));
+          const title = el('strong', '', 'Choose one of ' + options.length);
+          const head = itemHead(row, title, name, i, plan.length, to => move(table, i, to));
           const split = button('Ungroup', 'Ungroup ' + name, () => {
             const next = plan.slice();
             next.splice(i, 1, ...plan[i]);
@@ -396,13 +408,21 @@ export function initCatalog({task, savePlan, checkCounts, replaceCounts, suggest
         }
         options.forEach((course, j) => {
           const title = course.name || 'ID ' + course.id;
-          const id = course.name ? 'ID ' + course.id : '';
-          const description = meta(title, course.teacher, id);
+          const id = course.name && 'Course ID ' + course.id;
+          const number = courseNumber(course);
+          const seats = capacity(course);
+          const description = meta(title, course.teacher, number || id);
+          const subtitle = el('span', 'meta', meta(course.teacher, creditLabel(course.credits), seats.text.replace(' ', '\u00a0')));
+          if (number) subtitle.append(el('span', '', number));
+          const info = courseInfo(el('strong', '', choices ? (j + 1) + '. ' + title : title),
+            subtitle, meta(course.type, seats.count), [id, 'Table ID ' + item.profileId]);
+          info.dataset.key = JSON.stringify([item.label, item.profileId, course.id]);
+          info.open = open.has(info.dataset.key);
           const block = choices ? el('div', 'plan-course') : row;
-          const head = item.choices
-            ? itemHead(block, (j + 1) + '. ' + title, description, j, options.length, to => move(table, i, to, j))
-            : itemHead(block, title, description, i, plan.length, to => move(table, i, to));
-          block.append(head, el('p', 'meta', meta(course.teacher, id, capacity(course).text)));
+          const head = choices
+            ? itemHead(block, info, description, j, options.length, to => move(table, i, to, j))
+            : itemHead(block, info, description, i, plan.length, to => move(table, i, to));
+          block.append(head);
           choices?.append(block);
         });
         list.append(row);
