@@ -133,9 +133,13 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
 
         response.text.return_value = f"<!--{dropped}-->{receipt}"
         self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
+        response.text.return_value = batch_receipt("选课成功，请查看课表", enrolled)
+        self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
         for page in (
             dropped,
             batch_receipt("选课成功", enrolled, lesson_id=910002),
+            batch_receipt("选课成功，请查看课表", withdrawn),
+            batch_receipt("选课失败:名额已满，请稍后再试", enrolled),
             batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
             batch_receipt("退课成功", enrolled),
             batch_receipt("未选课成功", enrolled),
@@ -154,6 +158,9 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         declined = "preElect: false, defaultElected: false, elected: false"
         for page, code in (
             (batch_receipt(reason, declined), "rejected"),
+            (batch_receipt(reason + "了，请勿重复选课", declined), "rejected"),
+            (batch_receipt("选课失败:您已选过了《测试课程甲(1)》", declined), "rejected"),
+            (batch_receipt("选课失败:你已经选过测试课程甲(1)续篇", declined), "unknown"),
             (batch_receipt(reason, declined, lesson_id=910002), "unknown"),
             (batch_receipt(reason, "defaultElected: true, elected: true"), "unknown"),
             (batch_receipt("选课失败:你已经选过测试课程乙", declined), "unknown"),

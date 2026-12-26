@@ -37,6 +37,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     def test_explicit_confirmations(self):
         for text, status in (
             ("选课成功", "selected"),
+            ("选课成功，请查看课表", "selected"),
+            ("选课成功，请在选课结束前查看未选课程", "selected"),
+            ("恭喜您，选课成功了！", "selected"),
+            ("冲突管理[1234567.01]选课成功，请刷新页面", "selected"),
             ("成功心理学[1234567.01]选课成功", "selected"),
             ("<p>操作成功！</p>", "selected"),
             ("选课成功：1门", "selected"),
@@ -49,6 +53,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("<p>您已经选过该课程了。</p>", "already"),
             ("已选过该课程", "already"),
             ("已选过&nbsp;该教学班", "already"),
+            ("您已经选过该课程了，请勿重复选课", "already"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(selection_receipt(text)[0], status)
@@ -59,7 +64,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selection_receipt(text)[0], "selected")
 
     def test_opening_notices_only_apply_to_submissions(self):
-        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始，请稍后再试", "不在选课时间"):
+        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始，请稍后再试", "不在选课时间", "尚未到选课时间"):
             with self.subTest(text=text):
                 check_response(200, text, 0, submitting=False)
                 with self.assertRaises(EamsError) as caught:
@@ -70,6 +75,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         for text, code in (
             ("选课失败：已经选过该课程的其他教学班", "rejected"),
             ("选课失败：已经选过的其他课程与这门课有冲突", "conflict"),
+            ("选课失败：与已经选过的《课程乙》有时间冲突，请换班", "conflict"),
             ("已经选过其他课程，该教学班名额已满", "full"),
         ):
             with self.subTest(text=text):
@@ -80,6 +86,14 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     def test_only_explicit_business_rules_count_as_rejections(self):
         for text, code in (
             ("成功心理学[1234567.01]选课失败：名额已满", "full"),
+            ("课程设计[1234567.01]选课失败：该班名额已满，请稍后再试", "full"),
+            ("该教学班已满员，未能选上", "full"),
+            ("选课失败，当前教学班已达人数上限，请选择其他班级", "full"),
+            ("本课程2学分，当前选课人数已达上限，请稍后重试", "full"),
+            ("课程设计[1234567.01]选课失败:与《课程甲》的上课时间发生冲突，请调整课表", "conflict"),
+            ("该课与《无机化学》上课时间冲突", "conflict"),
+            ("选课失败：您本学期的已选学分已达到上限，不能再选", "rejected"),
+            ("您不满足选课条件，请联系开课院系", "rejected"),
             ("课程设计[1234567.01]选课失败:与已选课程上课时间冲突", "conflict"),
             ("选课失败：不符合选课条件", "rejected"),
             ("选课失败：学分超过上限", "rejected"),
@@ -130,6 +144,19 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     def test_ambiguous_replies_cannot_trigger_a_second_enrollment(self):
         for text, code in (
             ("选课成功，学分已达上限", "unknown"),
+            ("课程设计[1234567.01]选课成功，另一个教学班选课失败", "unknown"),
+            ("课程设计[1234567.01]选课失败:没有发现时间冲突", "unknown"),
+            ("未检测到与现有课程的时间冲突", "unknown"),
+            ("无上课时间冲突", "unknown"),
+            ("无法判断时间冲突", "unknown"),
+            ("无法确认选课成功", "unknown"),
+            ("选课成功率为0", "unknown"),
+            ("学分已达到要求", "unknown"),
+            ("选课人数已达到开班要求", "unknown"),
+            ("本次选课未成功，请重试", "unknown"),
+            ("该教学班当前尚未满员", "unknown"),
+            ("尚未达到该课程的选课人数上限", "unknown"),
+            ("与已选课程不存在时间冲突", "unknown"),
             ("选课成功！本教学班人数已满", "unknown"),
             ("选课成功！下一轮选课尚未开始", "unknown"),
             ("请确认是否不在选课时间", "unknown"),

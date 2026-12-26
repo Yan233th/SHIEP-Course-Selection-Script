@@ -99,71 +99,86 @@ def _lesson_elected(page, course_id):
     raise EamsError("unknown", "Inconsistent lesson update. Check the portal before retrying")
 
 
+def _failure_reason(detail, declined, delay) -> EamsError | None:
+    """Match the cause before the generic failure notice, ignoring surrounding advice."""
+    if re.search(r"当前选课不开放|选课(?:时间)?尚?未开始|不在选课时间|未到选课时间", detail):
+        return EamsError("closed", "Enrollment is closed", delay)
+    if re.search(r"服务暂不可用[（(]503[）)]|^(?:HTTP)?503(?:Service|$)", detail, re.I):
+        return EamsError("unavailable", "Registrar unavailable", delay)
+    # Failure to check a rule says nothing about eligibility.
+    if re.search(r"错误|error|fail|(?:检查|查询|获取|检测).*失败", detail, re.I):
+        return EamsError("error", "Enrollment request failed", delay)
+    if "冲突" in detail:
+        return EamsError("conflict", "Course conflict")
+    if re.search(r"不(?:符合|满足)选课(?:条件|要求)|没有选课资格|不在选课范围|先修课未通过", detail):
+        return EamsError("rejected", "Enrollment declined. Check the course requirements")
+
+    # Keep the limit and its subject together, e.g. "2学分，选课人数已达上限".
+    for clause in re.split(r"[，,。；;：:！!]", detail):
+        full = re.search(r"已经?满(?!足)|满员", clause)
+        limit = re.search(r"上限|限制|限额", clause)
+        if not full and not (limit and (declined or re.search(r"已达|达到|超过|超出", clause))):
+            continue
+        seats = re.search(r"人数|名额|容量", clause)
+        if "学分" in clause and not seats:
+            return EamsError("rejected", "Credit limit exceeded")
+        if full or seats:
+            return EamsError("full", "Course full")
+    return None
+
+
 def selection_receipt(text, delay=0, *, course_id=None):
-    """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
+    """Read the visible outcome and cross-check the optional lesson update."""
     page = text
     text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(page)))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
-    # The title before [course number] may itself contain words like 成功.
-    named = re.fullmatch(r"(.*?)\[[\w.-]+\](选课成功|选课失败.*)", text)
-    title, text = named.groups() if named else ("", text)
+    # Titles can contain result keywords. The bracketed number separates them from the receipt.
+    header = re.search(r"\[[\w.-]+\](?=选课(?:成功|失败))", text)
+    title = ""
+    if header:
+        title, text = text[:header.start()], text[header.end():]
+    unclear = EamsError("unknown", "Result unclear. Check the portal before retrying")
     if re.search(r"(?:选课|退课|操作)(?:成功|失败)|是否|[?？]", title):
-        raise EamsError("unknown", "Result unclear. Check the portal before retrying")
-    success = re.fullmatch(r"success|(?:选课|操作)?成功(?:[：:]?1门)?", text, re.I) is not None
-    elected = _lesson_elected(page, course_id) if named or success else None
-    if elected is not None and elected != success:
-        raise EamsError("unknown", "Inconsistent enrollment confirmation. Check the portal before retrying")
-    if success:
-        return "selected", "Enrolled"
+        raise unclear
+    if re.search(
+        r"是否|[?？]|处理中|等待.*结果|退课(?:成功|失败)|成功(?:[：:]?0门|率)|"
+        r"(?:未能?|无法|没有)(?:发现|检测|查询|判断|确认)|"
+        r"(?:未能?|没有|并非|不代表)(?:(?:选课|操作)?成功|选过|达|超|满)|"
+        r"(?:无|不(?:存在)?|没有|未发生)(?:上课|选课|课程)?(?:时间)?冲突",
+        text,
+    ):
+        raise unclear
 
-    # Match the complete explanation, never a keyword in a question or a note.
+    elected = _lesson_elected(page, course_id)
     detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
     declined = detail != text
-    # A repeated title identifies the course. The update tells us whether this section is enrolled.
-    previous = re.fullmatch(r"[您你]?已经?选过(.+)", detail)
-    if declined and previous and (
-        previous[1] == "该课程的其他教学班" or (previous[1] == title and elected is False)
-    ):
-        raise EamsError("rejected", "Already enrolled in a different section")
-    lesson = r"(?:该门?课程?|该教学班)"
-    if not named and re.fullmatch(rf"(?:[您你]?已经?选过{lesson}?|{lesson}[您你]?已经?选过)了?", detail):
-        return "already", "Already enrolled"
-    if re.fullmatch(
-        r"(?:与(?:其他|已选)(?:课程|教学班)|已经?选过的其他课程与这门课)?"
-        r"(?:(?:上课|选课|课程)?时间|课程|选课)?(?:有|发生|存在)?冲突",
-        detail,
-    ):
-        raise EamsError("conflict", "Course conflict")
+    failure = _failure_reason(detail, declined, delay)
+    if re.search(r"(?:选课|操作)成功|^(?:成功|success)(?:[，,。！!]|$)", text, re.I):
+        if elected is False or failure or "失败" in text:
+            raise unclear
+        return "selected", "Enrolled"
+    if declined and elected is True:
+        raise unclear
 
-    reached = r"(?:已经?)?(?:达到?|超过|超出)"
-    if re.fullmatch(
-        rf"(?:选课)?学分(?:已经?满|{reached}上限)|{reached}(?:选课)?学分上限",
-        detail,
-    ) or (declined and detail in {"学分限制", "学分上限"}):
-        raise EamsError("rejected", "Credit limit exceeded")
-    seats = r"(?:名额|人数|容量)"
-    if re.fullmatch(
-        r"(?:(?:\d+(?:\.\d+)?学分|已经?选过其他课程)[，,])?"
-        r"(?:[本该]?(?:教学班|课程))?(?:选课|已选)?"
-        rf"(?:{seats}?已经?满员?|{seats}{reached}(?:上限|限制)|{reached}(?:选课)?{seats}上限)",
-        detail,
-    ) or (declined and re.fullmatch(rf"(?:教学班)?{seats}上限", detail)):
-        raise EamsError("full", "Course full")
-    if re.fullmatch(r"(?:不符合|不满足)选课(?:条件|要求)|没有选课资格|不在选课范围内?|先修课未通过", detail):
-        raise EamsError("rejected", "Enrollment declined. Check the course requirements")
+    previous = re.search(r"已经?选过了?", detail)
+    if previous and not detail.startswith(("的", "其他课程"), previous.end()):
+        # A course title alone cannot identify the section already held.
+        subject = re.split(r"[，,。；;：:！!]", detail[previous.end():], maxsplit=1)[0]
+        subject = subject.removesuffix("了").strip("《》“”")
+        if declined and ("该课程的其他教学班" in subject or (title and subject == title and elected is False)):
+            raise EamsError("rejected", "Already enrolled in a different section")
+        this_lesson = subject in ("", "该课", "该门课", "该课程", "该门课程", "该教学班")
+        if this_lesson and not header and not failure and elected is not False:
+            return "already", "Already enrolled"
+        raise unclear
 
-    # A mixed reply must not start an indefinite wait or another submission.
-    if not re.search(r"成功|success|选过|是否|[?？]", text, re.I):
-        if "当前选课不开放" in text or "选课尚未开始" in text or "不在选课时间" in text:
-            raise EamsError("closed", "Enrollment is closed", delay)
-        # A gateway may serve a 503 error page with HTTP 200.
-        if re.fullmatch(r"服务暂不可用(?:（503）|\(503\))?", detail) or re.match(
-            r"(?:HTTP)?503(?:Service(?:Temporarily)?Unavailable|$)", detail, re.I
-        ):
-            raise EamsError("unavailable", "Registrar unavailable", delay)
-        if re.search(r"失败|错误|fail|error", text, re.I):
-            raise EamsError("error", "Enrollment request failed", delay)
-    raise EamsError("unknown", "Result unclear. Check the portal before retrying")
+    if elected is True or re.search(r"成功|success", text, re.I):
+        raise unclear
+    if failure:
+        raise failure
+    if "失败" in text and "选过" not in text:
+        raise EamsError("error", "Enrollment request failed", delay)
+    raise unclear
 
 
 def proxy_connector(config, origin):

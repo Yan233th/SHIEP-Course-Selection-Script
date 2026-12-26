@@ -21,7 +21,9 @@ EAMS displays a confirmation such as `信号与系统[EE321.01]选课成功`. Th
 
 For `信号与系统[EE321.02]选课失败:你已经选过信号与系统`, the title identifies the course but leaves the section unclear. If the update for the requested lesson sets `elected` to `false`, the client reports enrollment in another section and moves to the next choice, if any. Missing or inconsistent evidence leaves this result unconfirmed.
 
-The client ignores scripts, styles and HTML comments when reading the visible message. The wording matters because a refusal can trigger a fallback. For example, `选课人数达到上限` means the course is full, while `已达到选课学分上限` rules out the choice. A negated conflict or a mixed success and failure message leaves the group unconfirmed. A 503 error page served with HTTP 200 counts as a request error and respects `Retry-After`.
+The client separates the course title from the result and looks for keywords in the visible message. Extra instructions such as `请查看课表` can follow a confirmation. A failed check takes priority over the rule it mentions, so `检查课程冲突时发生错误` retries the request. A confirmed conflict advances to the next choice. The subject of a limit matters too. In `2学分，选课人数已达上限` the class is full, while `已达到选课学分上限` rules out the choice.
+
+Questions, negated conflicts and mixed success and failure messages leave the group unconfirmed. The absence of an error never proves enrollment. A 503 error page served with HTTP 200 counts as a request error and respects `Retry-After`.
 
 [selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.
 
