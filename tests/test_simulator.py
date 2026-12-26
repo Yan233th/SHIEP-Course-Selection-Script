@@ -50,6 +50,21 @@ class SimulatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.content_type, "text/html")
         self.assertIn("<td>操作失败:当前选课不开放</td>", await response.text())
 
+    async def test_success_reports_the_course_number_and_updates_the_lesson_id(self):
+        target = TestServer(make_target(randomize=False))
+        client = await self.enterAsyncContext(TestClient(target, cookies=COOKIES))
+        response = await client.post(
+            BASE + "!batchOperator.action",
+            params={"profileId": "major"},
+            data={"optype": "true", "operator0": "910001:true:0"},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "text/html")
+        page = await response.text()
+        self.assertIn("信号与系统[EE321.01]选课成功", page)
+        self.assertIn("lessons({id:910001})", page)
+        self.assertIn("elected: true", page)
+
     async def test_only_submissions_wait_for_opening(self):
         @web.middleware
         async def notices(request, handler):

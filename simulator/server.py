@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from random import random, uniform
 from time import time
@@ -137,7 +138,15 @@ def make_target(*, randomize=True, opens_in=0):
         else:
             selected.add(selection)
             course["enrolled"] = int(course["enrolled"]) + 1
-            reply = "选课成功"
+            # The receipt displays the course number but updates the table by lesson ID.
+            page = (
+                f"<table><tr><td><div>{escape(course['name'])}[{escape(course['no'])}]选课成功</br></div></td>"
+                "<script>if (window.electCourseTable) {"
+                f"window.electCourseTable.lessons({{id:{json.dumps(course['id'])}}})"
+                ".update({virtualCost: 0, preElect: false, defaultElected: true, elected: true});"
+                "}</script></tr></table>"
+            )
+            return web.Response(text=page, content_type="text/html")
         return web.Response(status=status, text=reply)
 
     app = web.Application(middlewares=[verify_request])
