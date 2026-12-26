@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 from aiohttp_socks import ProxyError, ProxyTimeoutError
 
@@ -14,19 +14,37 @@ from shiep.course_data import (
     seat_counts,
 )
 from shiep.eams import EamsError, Registrar, check_response, retry_after
+from shiep.selection import Selection
 
 
-def batch_receipt(message, update, *, lesson_id=910001):
+DECLINED = "preElect: false, defaultElected: false, elected: false"
+DUPLICATE = "选课失败:你已经选过测试课程甲(1)"
+CONFLICT = "选课失败:与以下课程冲突 :<dd>测试课程乙[0000002.01]</dd>"
+PERCENT_LIMIT = "操作失败:目前人数已经达到本次选课的百分比上限"
+
+
+def batch_receipt(message, update, *, lesson_id=910001, operation=None):
     """Synthetic EAMS markup with fictional course data, independent of the simulator."""
+    notice = ""
+    if operation:
+        notice = f"""
+          <tr>
+            <td><div style="color:red">{operation}</br></div></td>
+            <script type="text/javascript">if (window.electCourseTable) {{}}</script>
+          </tr>"""
+    failed = message.startswith("选课失败")
+    color = "red" if failed else "green"
+    counts = "" if failed else 'jQuery("#elected-910002").html("2");'
     return f"""
         <table>
+          {notice}
           <tr>
-            <td><div style="color:green">测试课程甲(1)[0000001.01]{message}</br></div></td>
+            <td><div style="color:{color}">测试课程甲(1)[0000001.01]{message}</br></div></td>
             <script type="text/javascript">
               if (window.electCourseTable) {{
                 window.electCourseTable.lessons({{id: {lesson_id}}})
                     .update({{ {update} }});
-                jQuery("#elected-910002").html("2");
+                {counts}
               }}
             </script>
           </tr>
@@ -151,27 +169,66 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
 
-    async def test_duplicate_course_is_not_enrollment_in_the_requested_section(self):
+    async def test_inconsistent_duplicate_receipts_are_unconfirmed(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock()
-        reason = "选课失败:你已经选过测试课程甲(1)"
-        declined = "preElect: false, defaultElected: false, elected: false"
-        for page, code in (
-            (batch_receipt(reason, declined), "rejected"),
-            (batch_receipt(reason + "了，请勿重复选课", declined), "rejected"),
-            (batch_receipt("选课失败:您已选过了《测试课程甲(1)》", declined), "rejected"),
-            (batch_receipt("选课失败:你已经选过测试课程甲(1)续篇", declined), "unknown"),
-            (batch_receipt(reason, declined, lesson_id=910002), "unknown"),
-            (batch_receipt(reason, "defaultElected: true, elected: true"), "unknown"),
-            (batch_receipt("选课失败:你已经选过测试课程乙", declined), "unknown"),
-            (batch_receipt("选课失败:你已经选过该课程", declined), "unknown"),
-            (f"测试课程甲(1)[0000001.01]{reason}", "unknown"),
+        for page in (
+            batch_receipt("选课失败:你已经选过测试课程甲(1)续篇", DECLINED),
+            batch_receipt(DUPLICATE, DECLINED, lesson_id=910002),
+            batch_receipt(DUPLICATE, "defaultElected: true, elected: true"),
+            batch_receipt("选课失败:你已经选过测试课程乙", DECLINED),
+            batch_receipt("选课失败:你已经选过该课程", DECLINED),
+            f"测试课程甲(1)[0000001.01]{DUPLICATE}",
         ):
             with self.subTest(page=page):
                 registrar.request.return_value = page, 0
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
-                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(caught.exception.code, "unknown")
+
+    async def test_duplicate_submission_stops_after_one_attempt_in_either_section(self):
+        user = {
+            "cookies": {"JSESSIONID": "example", "SERVERNAME": "example"},
+            "tables": [{"profileId": "8", "course_ids": ["910001"]}],
+        }
+        # The same failure update sets elected:false even when the requested section is held.
+        for held, message in (
+            ("910001", DUPLICATE),
+            ("910002", DUPLICATE),
+            ("910002", DUPLICATE + "了，请勿重复选课"),
+            ("910002", "选课失败:您已选过了《测试课程甲(1)》"),
+        ):
+            page = f'<script>var electedIds = {{}}; electedIds["l{held}"] = true;</script>'
+            replies = {
+                ".action": "<p>Entry</p>",
+                "!defaultPage.action": page,
+                "!batchOperator.action": batch_receipt(message, DECLINED),
+            }
+            with self.subTest(held=held, message=message), patch.object(Registrar, "request") as request:
+                request.side_effect = lambda suffix, **kwargs: (replies[suffix], 0)
+                job = Selection({"MAX_ATTEMPTS": 2}, [user])
+                await job.run(lambda item: None)
+                course, = job.courses
+                self.assertEqual(course.attempts, 1)
+                self.assertNotEqual(course.status, "selected")
+                if held != course.course_id:
+                    self.assertEqual(course.status, "rejected")
+
+    async def test_conflict_and_combined_refusals_do_not_confirm_enrollment(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock()
+        for operation, message in (
+            (None, CONFLICT),
+            (PERCENT_LIMIT, CONFLICT),
+            (PERCENT_LIMIT, "选课失败:匹配不到合适的授课对象组"),
+            (PERCENT_LIMIT, "选课失败:只开放给:班级:测试甲班 测试乙班的学生"),
+        ):
+            with self.subTest(operation=operation, message=message):
+                registrar.request.return_value = batch_receipt(message, DECLINED, operation=operation), 0
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                if not operation:
+                    self.assertEqual(caught.exception.code, "conflict")
 
     async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
         registrar = Registrar({}, {})
