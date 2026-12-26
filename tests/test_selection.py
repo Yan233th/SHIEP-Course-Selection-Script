@@ -42,6 +42,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("选课成功，请查看课表", "selected"),
             ("选课成功，请在选课结束前查看未选课程", "selected"),
             ("恭喜您，选课成功了！", "selected"),
+            ("祝贺你！你已经选课成功，请核对课表", "selected"),
             ("冲突管理[1234567.01]选课成功，请刷新页面", "selected"),
             ("成功心理学[1234567.01]选课成功", "selected"),
             ("<p>操作成功！</p>", "selected"),
@@ -66,7 +67,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selection_receipt(text)[0], "selected")
 
     def test_opening_notices_only_apply_to_submissions(self):
-        for text in ("操作失败:当前选课<span>不开放</span>", "选课尚未开始，请稍后再试", "不在选课时间", "尚未到选课时间"):
+        for text in (
+            "操作失败:当前选课<span>不开放</span>", "选课尚未开始，请稍后再试",
+            "选课时间尚未开始", "选课时间未开始", "不在选课时间", "尚未到选课时间",
+        ):
             with self.subTest(text=text):
                 check_response(200, text, 0, submitting=False)
                 with self.assertRaises(EamsError) as caught:
@@ -97,11 +101,18 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("该课与《无机化学》上课时间冲突", "conflict"),
             ("选课失败：您本学期的已选学分已达到上限，不能再选", "rejected"),
             ("您不满足选课条件，请联系开课院系", "rejected"),
+            ("不满足选课要求", "rejected"),
+            ("不符合选课要求", "rejected"),
+            ("没有选课资格", "rejected"),
+            ("先修课未通过", "rejected"),
+            ("只开放给：班级：测试班", "rejected"),
             ("课程设计[1234567.01]选课失败:与已选课程上课时间冲突", "conflict"),
             ("选课失败：不符合选课条件", "rejected"),
             ("选课失败：学分超过上限", "rejected"),
             ("操作失败:已达到选课学分上限", "rejected"),
             ("选课失败：学分限制", "rejected"),
+            ("选课失败：名额已满，学分达到上限", "rejected"),
+            ("选课失败：学分达到上限，名额已满", "rejected"),
             ("选课学分已满", "rejected"),
             ("选课失败：与其他教学班时间冲突", "conflict"),
             ("上课时间冲突", "conflict"),
@@ -124,6 +135,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("选课失败：教学班人数上限", "full"),
             ("2学分，选课人数已达到上限", "full"),
             ("超过容量上限", "full"),
+            ("冲突检查通过，名额已满", "full"),
             ("检查课程冲突时发生错误", "error"),
             ("获取学分限制失败", "error"),
         ):
@@ -183,6 +195,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             "是否已达到选课学分上限？",
             "选课人数未达到上限",
             "操作成功，但选课人数达到上限",
+            "操作成功，正在排队，请稍后查看结果",
+            "操作成功，排队中",
+            "冲突检查通过",
+            "时间冲突检测通过",
             "课程号503",
             "503 Service Unavailable，选课成功",
             "与其他课程无时间冲突",

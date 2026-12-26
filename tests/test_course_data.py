@@ -142,6 +142,8 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             batch_receipt("选课成功", "defaultElected: true"),
             batch_receipt("选课成功", "elected: true, elected: false"),
             batch_receipt("选课成功", ENROLLED, operation=PERCENT_LIMIT),
+            batch_receipt("选课成功", ENROLLED) + f"<tr><td>{PERCENT_LIMIT}</td></tr>",
+            batch_receipt("选课失败：名额已满", DECLINED, operation="操作成功"),
             receipt + batch_receipt("选课成功", ENROLLED, lesson_id=910002),
             batch_receipt("退课成功", ENROLLED),
             batch_receipt("未选课成功", ENROLLED),
@@ -283,20 +285,23 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
     async def test_lesson_restrictions_take_priority_over_a_capacity_notice(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock()
-        for message, operation, expected in (
-            (CONFLICT, None, "conflict"),
-            (CONFLICT, PERCENT_LIMIT, "conflict"),
-            (NO_GROUP, None, "rejected"),
-            (NO_GROUP, PERCENT_LIMIT, "rejected"),
-            (CLASS_ONLY, None, "rejected"),
-            (CLASS_ONLY, PERCENT_LIMIT, "rejected"),
+        notice = "<tr><td>提示</td></tr>"
+        capacity = f"<tr><td>{PERCENT_LIMIT}</td></tr>"
+        for message, expected in (
+            (CONFLICT, "conflict"),
+            (NO_GROUP, "rejected"),
+            (CLASS_ONLY, "rejected"),
+            ("选课失败：学分达到上限", "rejected"),
         ):
-            with self.subTest(operation=operation, message=message):
-                registrar.request.return_value = batch_receipt(message, DECLINED, operation=operation), 0
-                with self.assertRaises(EamsError) as caught:
-                    await registrar.select("8", "910001")
-                self.assertEqual(caught.exception.code, expected)
-                self.assertFalse(caught.exception.transient)
+            lesson = batch_receipt(message, DECLINED)
+            both = batch_receipt(message, DECLINED, operation=PERCENT_LIMIT)
+            for page in (lesson, both, notice + both, lesson + notice + capacity):
+                with self.subTest(page=page):
+                    registrar.request.return_value = page, 0
+                    with self.assertRaises(EamsError) as caught:
+                        await registrar.select("8", "910001")
+                    self.assertEqual(caught.exception.code, expected)
+                    self.assertFalse(caught.exception.transient)
 
     async def test_capacity_notice_alone_is_full(self):
         registrar = Registrar({}, {})
