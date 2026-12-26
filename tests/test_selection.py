@@ -79,6 +79,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_only_explicit_business_rules_count_as_rejections(self):
         for text, code in (
+            ("成功心理学[1234567.01]选课失败：名额已满", "full"),
+            ("课程设计[1234567.01]选课失败:与已选课程上课时间冲突", "conflict"),
             ("选课失败：不符合选课条件", "rejected"),
             ("选课失败：学分超过上限", "rejected"),
             ("操作失败:已达到选课学分上限", "rejected"),
@@ -171,6 +173,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             "课程设计[1234567.01]选课成功0门",
             "请确认是否课程设计[1234567.01]选课成功",
             "甲[1234567.01]退课成功，乙[1234567.02]选课成功",
+            "甲[1234567.01]选课成功，乙[1234567.02]选课失败:名额已满",
+            "请确认是否课程设计[1234567.01]选课失败:名额已满",
             "您已经选过该课程的其他教学班",
             "尚未确认是否已选过该课程",
             "请查询是否选课成功",

@@ -19,6 +19,8 @@ Opening the entry and each table prepares the server-side session even before en
 
 EAMS displays a confirmation such as `信号与系统[EE321.01]选课成功`. The brackets contain the course number. When the response also updates the enrollment table, the client checks that the update names the submitted lesson ID and sets `elected` to `true`. It never executes the script. A withdrawal, a different lesson ID or a conflicting update cannot confirm enrollment.
 
+For `信号与系统[EE321.02]选课失败:你已经选过信号与系统`, the title identifies the course but leaves the section unclear. If the update for the requested lesson sets `elected` to `false`, the client reports enrollment in another section and moves to the next choice, if any. Missing or inconsistent evidence leaves this result unconfirmed.
+
 The client ignores scripts, styles and HTML comments when reading the visible message. The wording matters because a refusal can trigger a fallback. For example, `选课人数达到上限` means the course is full, while `已达到选课学分上限` rules out the choice. A negated conflict or a mixed success and failure message leaves the group unconfirmed. A 503 error page served with HTTP 200 counts as a request error and respects `Retry-After`.
 
 [selection.py](shiep/selection.py) runs accounts concurrently. Each account submits one course at a time with a 200 ms gap after each response. Tables interleave in plan order. Two tables with two entries each start as A1, B1, A2, B2.

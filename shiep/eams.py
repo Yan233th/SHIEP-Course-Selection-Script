@@ -81,8 +81,8 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError(code, f"Registrar returned HTTP {status}", delay, transient=transient)
 
 
-def _matches_lesson_update(page, course_id):
-    """Cross-check the optional EAMS table update without running its script."""
+def _lesson_elected(page, course_id):
+    """Read the submitted lesson's elected flag, or None if EAMS sent no update."""
     scripts = "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
     updates = re.findall(
         r"""window\.electCourseTable\.lessons\(\s*\{\s*id\s*:\s*['"]?([\w.-]+)['"]?\s*\}\s*\)"""
@@ -90,13 +90,13 @@ def _matches_lesson_update(page, course_id):
         scripts,
     )
     if not updates:
-        return True
-    if len(updates) != 1:
-        return False
-    lesson, fields = updates[0]
-    if course_id is not None and lesson != str(course_id):
-        return False
-    return re.findall(r"(?:^|,)\s*elected\s*:\s*(true|false)\s*(?=,|$)", fields) == ["true"]
+        return None
+    if len(updates) == 1:
+        lesson, fields = updates[0]
+        flags = re.findall(r"(?:^|,)\s*elected\s*:\s*(true|false)\s*(?=,|$)", fields)
+        if (course_id is None or lesson == str(course_id)) and len(flags) == 1:
+            return flags[0] == "true"
+    raise EamsError("unknown", "Inconsistent lesson update. Check the portal before retrying")
 
 
 def selection_receipt(text, delay=0, *, course_id=None):
@@ -105,19 +105,28 @@ def selection_receipt(text, delay=0, *, course_id=None):
     text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(page)))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
     # The title before [course number] may itself contain words like 成功.
-    plain = text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text)
-    named = re.search(r"\[[\w.-]+\]选课成功$", text)
-    mixed = named and re.search(r"(?:选课|退课|操作)(?:成功|失败)|是否|[?？]", text[:named.start()])
-    if plain or (named and not mixed):
-        if not _matches_lesson_update(page, course_id):
-            raise EamsError("unknown", "Inconsistent enrollment confirmation. Check the portal before retrying")
+    named = re.fullmatch(r"(.*?)\[[\w.-]+\](选课成功|选课失败.*)", text)
+    title, text = named.groups() if named else ("", text)
+    if re.search(r"(?:选课|退课|操作)(?:成功|失败)|是否|[?？]", title):
+        raise EamsError("unknown", "Result unclear. Check the portal before retrying")
+    success = re.fullmatch(r"success|(?:选课|操作)?成功(?:[：:]?1门)?", text, re.I) is not None
+    elected = _lesson_elected(page, course_id) if named or success else None
+    if elected is not None and elected != success:
+        raise EamsError("unknown", "Inconsistent enrollment confirmation. Check the portal before retrying")
+    if success:
         return "selected", "Enrolled"
 
     # Match the complete explanation, never a keyword in a question or a note.
     detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
     declined = detail != text
+    # A repeated title identifies the course. The update tells us whether this section is enrolled.
+    previous = re.fullmatch(r"[您你]?已经?选过(.+)", detail)
+    if declined and previous and (
+        previous[1] == "该课程的其他教学班" or (previous[1] == title and elected is False)
+    ):
+        raise EamsError("rejected", "Already enrolled in a different section")
     lesson = r"(?:该门?课程?|该教学班)"
-    if re.fullmatch(rf"(?:[您你]?已经?选过{lesson}?|{lesson}[您你]?已经?选过)了?", detail):
+    if not named and re.fullmatch(rf"(?:[您你]?已经?选过{lesson}?|{lesson}[您你]?已经?选过)了?", detail):
         return "already", "Already enrolled"
     if re.fullmatch(
         r"(?:与(?:其他|已选)(?:课程|教学班)|已经?选过的其他课程与这门课)?"
@@ -142,8 +151,6 @@ def selection_receipt(text, delay=0, *, course_id=None):
         raise EamsError("full", "Course full")
     if re.fullmatch(r"(?:不符合|不满足)选课(?:条件|要求)|没有选课资格|不在选课范围内?|先修课未通过", detail):
         raise EamsError("rejected", "Enrollment declined. Check the course requirements")
-    if declined and re.fullmatch(r"[您你]?已经?选过该课程的其他教学班", detail):
-        raise EamsError("rejected", "Already enrolled in a different section")
 
     # A mixed reply must not start an indefinite wait or another submission.
     if not re.search(r"成功|success|选过|是否|[?？]", text, re.I):

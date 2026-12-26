@@ -147,6 +147,25 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
 
+    async def test_duplicate_course_is_not_enrollment_in_the_requested_section(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock()
+        reason = "选课失败:你已经选过测试课程甲(1)"
+        declined = "preElect: false, defaultElected: false, elected: false"
+        for page, code in (
+            (batch_receipt(reason, declined), "rejected"),
+            (batch_receipt(reason, declined, lesson_id=910002), "unknown"),
+            (batch_receipt(reason, "defaultElected: true, elected: true"), "unknown"),
+            (batch_receipt("选课失败:你已经选过测试课程乙", declined), "unknown"),
+            (batch_receipt("选课失败:你已经选过该课程", declined), "unknown"),
+            (f"测试课程甲(1)[0000001.01]{reason}", "unknown"),
+        ):
+            with self.subTest(page=page):
+                registrar.request.return_value = page, 0
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                self.assertEqual(caught.exception.code, code)
+
     async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
         registrar = Registrar({}, {})
         registrar.session = Mock()
