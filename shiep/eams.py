@@ -143,9 +143,9 @@ def _inconclusive(text):
         return True
 
     # Only a negation attached to the claim matters. A full class can still say "未能选上".
-    for phrase in re.split("未能|未|没有|无法|并非|不代表", text)[1:]:
-        if phrase.startswith(("发现", "检测", "查询", "判断", "确认", "成功", "选课成功", "操作成功",
-                              "选过", "达", "超", "满")):
+    claims = ("发现", "检测", "查询", "判断", "确认", "成功", "选课成功", "操作成功", "选过", "达", "超", "满")
+    for negation in ("未", "未能", "没有", "无法", "并非", "不代表"):
+        if any(part.startswith(claims) for part in text.split(negation)[1:]):
             return True
     for prefix in text.split("冲突")[:-1]:
         prefix = prefix.removesuffix("时间")
@@ -161,28 +161,56 @@ def _confirms_enrollment(text):
     if text.startswith(("恭喜", "祝贺", "你", "您")):
         text = text.removeprefix("恭喜").removeprefix("祝贺").lstrip("你您，,！!")
         text = text.removeprefix("已经").removeprefix("已")
+    text = text.lower()
     for confirmation in ("选课成功了", "操作成功了", "选课成功", "操作成功", "成功", "success"):
-        if text.lower().startswith(confirmation):
+        if text.startswith(confirmation):
             rest = text[len(confirmation):]
             return not rest or rest[0] in "，,。！!；;：:" or rest.startswith(("请", "1门"))
     return False
 
 
-def _failure_reason(text, declined, delay) -> EamsError | None:
+def _limit_reason(rows) -> EamsError | None:
+    # A batch seat limit alone means full. A lesson's own refusal takes precedence.
+    lesson_failed = any(row.startswith("选课失败") for row in rows)
+    full = False
+    for row in rows:
+        declined = row.startswith(("选课失败", "操作失败"))
+        batch_notice = row.startswith("操作失败")
+        # Keep a limit with its subject. "2学分，选课人数已达上限" only limits seats.
+        for clause in re.split(r"[，,。；;：:！!]", row):
+            filled = _contains(clause.replace("满足", ""), "已满", "已经满", "满员")
+            limit = _contains(clause, "上限", "限制", "限额")
+            reached = declined or _contains(clause, "已达", "达到", "超过", "超出")
+            if not filled and not (limit and reached):
+                continue
+            seats = _contains(clause, "人数", "名额", "容量")
+            if "学分" in clause and not seats:
+                return EamsError("rejected", "Credit limit exceeded")
+            if (filled or seats) and not (batch_notice and lesson_failed):
+                full = True
+    if full:
+        return EamsError("full", "Course full")
+    return None
+
+
+def _failure_reason(rows, delay) -> EamsError | None:
     """Check all rows for a definitive refusal before treating a seat limit as retryable."""
-    if _contains(text, "当前选课不开放", "选课未开始", "选课尚未开始", "选课时间未开始",
-                 "选课时间尚未开始", "不在选课时间", "未到选课时间"):
+    text = "，".join(rows)
+    if _contains(
+        text, "当前选课不开放", "选课未开始", "选课尚未开始", "选课时间未开始",
+        "选课时间尚未开始", "不在选课时间", "未到选课时间",
+    ):
         return EamsError("closed", "Enrollment is closed", delay)
 
-    gateway = text.removeprefix("操作失败").removeprefix("选课失败").lstrip("：:,，").lower()
-    if (gateway in ("503", "http503") or gateway.startswith(("503service", "http503service"))
-            or _contains(text, "服务暂不可用（503）", "服务暂不可用(503)")):
-        return EamsError("unavailable", "Registrar unavailable", delay)
+    for row in rows:
+        detail = row.removeprefix("操作失败").removeprefix("选课失败").lstrip("：:,，")
+        gateway = detail.lower().removeprefix("http")
+        if gateway == "503" or gateway.startswith("503service") or _contains(detail, "服务暂不可用（503）", "服务暂不可用(503)"):
+            return EamsError("unavailable", "Registrar unavailable", delay)
 
     # Failure to check a rule says nothing about eligibility.
-    clauses = re.split(r"[，,。；;：:！!]", text)
     if _contains(text.lower(), "错误", "error", "fail") or any(
-        "失败" in clause and _contains(clause, "检查", "查询", "获取", "检测") for clause in clauses
+        "失败" in row.partition(check)[2] for row in rows for check in ("检查", "查询", "获取", "检测")
     ):
         return EamsError("error", "Enrollment request failed", delay)
     if "冲突" in text.replace("冲突检查通过", "").replace("冲突检测通过", ""):
@@ -194,22 +222,7 @@ def _failure_reason(text, declined, delay) -> EamsError | None:
     ):
         return EamsError("rejected", "Enrollment declined. Check the course requirements")
 
-    # Keep a limit with its subject. "2学分，选课人数已达上限" only limits seats.
-    full = False
-    for clause in clauses:
-        filled = _contains(clause.replace("满足", ""), "已满", "已经满", "满员")
-        limit = _contains(clause, "上限", "限制", "限额")
-        reached = declined or _contains(clause, "已达", "达到", "超过", "超出")
-        if not filled and not (limit and reached):
-            continue
-        seats = _contains(clause, "人数", "名额", "容量")
-        if "学分" in clause and not seats:
-            return EamsError("rejected", "Credit limit exceeded")
-        if filled or seats:
-            full = True
-    if full:
-        return EamsError("full", "Course full")
-    return None
+    return _limit_reason(rows)
 
 
 def selection_receipt(text, delay=0, *, course_id=None):
@@ -220,8 +233,9 @@ def selection_receipt(text, delay=0, *, course_id=None):
     rows = []
     for name, row in _receipt_rows(page):
         if name is not None:
-            if title is not None or _contains(name, "选课成功", "选课失败", "退课成功", "退课失败",
-                                              "操作成功", "操作失败", "是否", "?", "？"):
+            if title is not None or _contains(
+                name, "选课成功", "选课失败", "退课成功", "退课失败", "操作成功", "操作失败", "是否", "?", "？",
+            ):
                 raise unclear
             title = name
         rows.append(row)
@@ -231,7 +245,7 @@ def selection_receipt(text, delay=0, *, course_id=None):
         raise unclear
     elected = _lesson_elected(page, course_id)
     declined = any(row.startswith(("选课失败", "操作失败")) for row in rows)
-    failure = _failure_reason(text, declined, delay)
+    failure = _failure_reason(rows, delay)
     if any(_confirms_enrollment(row) for row in rows):
         if elected is False or failure or "失败" in text:
             raise unclear
