@@ -60,9 +60,14 @@ def strip_scripts(text):
     return _HIDDEN_HTML.sub("", text)
 
 
+def _receipt_html(page):
+    # The names listed under a conflict can themselves contain result keywords.
+    return re.sub(r"<dd\b[^>]*>.*?</dd\s*>", "", strip_scripts(page), flags=re.I | re.S)
+
+
 def check_response(status: int, text: str, delay: float, *, submitting: bool):
     if submitting:
-        text = strip_scripts(text)
+        text = _receipt_html(text)
     if (
         300 <= status < 400
         or status in (401, 403)
@@ -81,19 +86,23 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError(code, f"Registrar returned HTTP {status}", delay, transient=transient)
 
 
+def _scripts(page):
+    return "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
+
+
 def _lesson_elected(page, course_id):
-    """Read the submitted lesson's elected flag, or None if EAMS sent no update."""
-    scripts = "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
-    updates = re.findall(
-        r"""window\.electCourseTable\.lessons\(\s*\{\s*id\s*:\s*['"]?([\w.-]+)['"]?\s*\}\s*\)"""
-        r"\s*\.update\(\s*\{([^{}]*)\}\s*\)",
-        scripts,
-    )
-    if not updates:
+    """Distinguish an absent lesson update from an unreadable or contradictory one."""
+    parts = re.split(r"window\.electCourseTable\.lessons\s*\(", _scripts(page))
+    if len(parts) == 1:
         return None
-    if len(updates) == 1:
-        lesson, fields = updates[0]
-        flags = re.findall(r"(?:^|,)\s*elected\s*:\s*(true|false)\s*(?=,|$)", fields)
+    update = re.match(
+        r"""\s*\{\s*(?:id|"id"|'id')\s*:\s*(['"]?)([\w.-]+)\1\s*\}\s*\)"""
+        r"\s*\.update\s*\(\s*\{([^{}]*)\}\s*\)",
+        parts[1],
+    )
+    if len(parts) == 2 and update:
+        _, lesson, fields = update.groups()
+        flags = re.findall(r"""(?:^|,)\s*(?:elected|"elected"|'elected')\s*:\s*(true|false)\s*(?=,|$)""", fields)
         if (course_id is None or lesson == str(course_id)) and len(flags) == 1:
             return flags[0] == "true"
     raise EamsError("unknown", "Inconsistent lesson update. Check the portal before retrying")
@@ -110,7 +119,11 @@ def _failure_reason(detail, declined, delay) -> EamsError | None:
         return EamsError("error", "Enrollment request failed", delay)
     if "冲突" in detail:
         return EamsError("conflict", "Course conflict")
-    if re.search(r"不(?:符合|满足)选课(?:条件|要求)|没有选课资格|不在选课范围|先修课未通过", detail):
+    if re.search(
+        r"不(?:符合|满足)选课(?:条件|要求)|没有选课资格|不在选课范围|先修课未通过|"
+        r"匹配不到(?:合适的)?授课对象组|只开放给[：:]?班级",
+        detail,
+    ):
         return EamsError("rejected", "Enrollment declined. Check the course requirements")
 
     # Keep the limit and its subject together, e.g. "2学分，选课人数已达上限".
@@ -127,11 +140,25 @@ def _failure_reason(detail, declined, delay) -> EamsError | None:
     return None
 
 
+def _receipt_text(page):
+    rows = []
+    for row in re.split(r"</?tr\b[^>]*>", _receipt_html(page), flags=re.I):
+        text = unescape(re.sub(r"<[^>]+>", "", row))
+        text = re.sub(r"\s+", "", text).rstrip("。.!！")
+        if text:
+            rows.append(text)
+    # A batch capacity notice can precede the specific reason this lesson was refused.
+    if len(rows) == 2 and rows[0].startswith("操作失败") and "选课失败" in rows[1]:
+        notice = _failure_reason(rows[0], True, 0)
+        if notice and notice.code == "full":
+            return rows[1]
+    return "".join(rows)
+
+
 def selection_receipt(text, delay=0, *, course_id=None):
     """Read the visible outcome and cross-check the optional lesson update."""
     page = text
-    text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(page)))
-    text = re.sub(r"\s+", "", text).rstrip("。.!！")
+    text = _receipt_text(page)
     # Titles can contain result keywords. The bracketed number separates them from the receipt.
     header = re.search(r"\[[\w.-]+\](?=选课(?:成功|失败))", text)
     title = ""
@@ -153,7 +180,12 @@ def selection_receipt(text, delay=0, *, course_id=None):
     detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
     declined = detail != text
     failure = _failure_reason(detail, declined, delay)
-    if re.search(r"(?:选课|操作)成功|^(?:成功|success)(?:[，,。！!]|$)", text, re.I):
+    # Recognize a confirmation with optional advice, not a wish or a conditional.
+    if re.match(
+        r"(?:(?:恭喜|祝贺)[你您]?[，,！!]?)?(?:[你您](?:已经?)?)?"
+        r"(?:(?:选课|操作)成功了?|成功|success)(?=$|[，,。！!；;：:]|请|1门)",
+        text, re.I,
+    ):
         if elected is False or failure or "失败" in text:
             raise unclear
         return "selected", "Enrolled"
