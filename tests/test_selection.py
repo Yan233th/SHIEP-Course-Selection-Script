@@ -37,6 +37,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
     def test_explicit_confirmations(self):
         for text, status in (
             ("选课成功", "selected"),
+            ("成功心理学[1234567.01]选课成功", "selected"),
             ("<p>操作成功！</p>", "selected"),
             ("选课成功：1门", "selected"),
             ("成功", "selected"),
@@ -166,6 +167,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             "未获取到结果",
             "未选课成功",
             "选课成功0门",
+            "课程设计[1234567.01]退课成功",
+            "课程设计[1234567.01]选课成功0门",
+            "请确认是否课程设计[1234567.01]选课成功",
+            "甲[1234567.01]退课成功，乙[1234567.02]选课成功",
             "您已经选过该课程的其他教学班",
             "尚未确认是否已选过该课程",
             "请查询是否选课成功",

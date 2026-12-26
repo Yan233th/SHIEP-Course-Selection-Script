@@ -94,6 +94,35 @@ class CourseDataTests(unittest.TestCase):
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_enrollment_receipt_identifies_the_submitted_lesson(self):
+        # An anonymized batchOperator response. Only the lesson update carries the ID.
+        receipt = """<table><tr><td><div>课程设计(1)[1234567.01]选课成功</br></div></td>
+            <script type="text/javascript">
+                if (window.electCourseTable) {
+                    window.electCourseTable.lessons({id:910001})
+                        .update({virtualCost: 0, preElect: false, defaultElected: true, elected: true});
+                }
+            </script></tr></table>"""
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock(return_value=(receipt, 0))
+        self.assertEqual(await registrar.select("8", "910001"), ("selected", "Enrolled"))
+        dropped = receipt.replace("选课成功", "退课成功").replace("true", "false")
+        registrar.request.return_value = (f"<!--{dropped}-->{receipt}", 0)
+        self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
+        for page in (
+            dropped,
+            receipt.replace("910001", "910002"),
+            receipt.replace("elected: true", "elected: false"),
+            receipt.replace("选课成功", "退课成功"),
+            receipt.replace("选课成功", "未选课成功"),
+            receipt.replace("选课成功", "选课成功，学分已达上限"),
+        ):
+            with self.subTest(page=page):
+                registrar.request.return_value = (page, 0)
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                self.assertEqual(caught.exception.code, "unknown")
+
     async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
         registrar = Registrar({}, {})
         registrar.session = Mock()

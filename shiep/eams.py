@@ -20,6 +20,7 @@ from shiep.config import DEFAULT_PROJECT_ID, eams_origin, inquiry_settings, is_l
 from shiep.course_data import course_info, parse_course_json, parse_profiles, parse_term, profile_ids, seat_counts
 
 ACCOUNT_GAP = 0.2
+_HIDDEN_HTML = re.compile(r"<!--.*?-->|<(script|style)\b[^>]*>(.*?)</\1>", re.I | re.S)
 
 
 def request_headers(origin):
@@ -56,7 +57,7 @@ def retry_after(value: str) -> float:
 
 
 def strip_scripts(text):
-    return re.sub(r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+    return _HIDDEN_HTML.sub("", text)
 
 
 def check_response(status: int, text: str, delay: float, *, submitting: bool):
@@ -80,11 +81,36 @@ def check_response(status: int, text: str, delay: float, *, submitting: bool):
         raise EamsError(code, f"Registrar returned HTTP {status}", delay, transient=transient)
 
 
-def selection_receipt(text, delay=0):
+def _matches_lesson_update(page, course_id):
+    """Cross-check the optional EAMS table update without running its script."""
+    scripts = "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
+    updates = re.findall(
+        r"""window\.electCourseTable\.lessons\(\s*\{\s*id\s*:\s*['"]?([\w.-]+)['"]?\s*\}\s*\)"""
+        r"\s*\.update\(\s*\{([^{}]*)\}\s*\)",
+        scripts,
+    )
+    if not updates:
+        return True
+    if len(updates) != 1:
+        return False
+    lesson, fields = updates[0]
+    if course_id is not None and lesson != str(course_id):
+        return False
+    return re.findall(r"(?:^|,)\s*elected\s*:\s*(true|false)\s*(?=,|$)", fields) == ["true"]
+
+
+def selection_receipt(text, delay=0, *, course_id=None):
     """Only accept explicit confirmations. Never echo remote HTML to the UI or logs."""
-    text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(text)))
+    page = text
+    text = unescape(re.sub(r"<[^>]+>", "", strip_scripts(page)))
     text = re.sub(r"\s+", "", text).rstrip("。.!！")
-    if text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text):
+    # The title before [course number] may itself contain words like 成功.
+    plain = text.lower() == "success" or re.fullmatch(r"(?:选课|操作)?成功(?:[：:]?1门)?", text)
+    named = re.search(r"\[[\w.-]+\]选课成功$", text)
+    mixed = named and re.search(r"(?:选课|退课|操作)(?:成功|失败)|是否|[?？]", text[:named.start()])
+    if plain or (named and not mixed):
+        if not _matches_lesson_update(page, course_id):
+            raise EamsError("unknown", "Inconsistent enrollment confirmation. Check the portal before retrying")
         return "selected", "Enrolled"
 
     # Match the complete explanation, never a keyword in a question or a note.
@@ -224,7 +250,7 @@ class Registrar:
             data={"optype": "true", "operator0": f"{course_id}:true:0"},
             timeout=1.5,
         )
-        return selection_receipt(text, delay)
+        return selection_receipt(text, delay, course_id=course_id)
 
     async def lessons(self, profile):
         text, _ = await self.request("!data.action", params={"profileId": profile}, timeout=10)
