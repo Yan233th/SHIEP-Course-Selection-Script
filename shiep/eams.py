@@ -90,6 +90,18 @@ def _scripts(page):
     return "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
 
 
+def _elected_ids(page):
+    """Read the enrollment snapshot on a table page without running its scripts."""
+    scripts = _scripts(page)
+    if not re.search(r"\bvar\s+electedIds\s*=\s*\{\s*\}", scripts):
+        return set()
+    ids = re.findall(r"""\belectedIds\s*\[\s*["']l([\w.-]+)["']\s*\]\s*=\s*true\b""", scripts)
+    # An incomplete snapshot cannot establish that a particular lesson is absent.
+    if len(ids) != len(re.findall(r"\belectedIds\s*\[", scripts)):
+        return set()
+    return set(ids)
+
+
 def _lesson_elected(page, course_id):
     """Distinguish an absent lesson update from an unreadable or contradictory one."""
     parts = re.split(r"window\.electCourseTable\.lessons\s*\(", _scripts(page))
@@ -197,8 +209,11 @@ def selection_receipt(text, delay=0, *, course_id=None):
         # A course title alone cannot identify the section already held.
         subject = re.split(r"[，,。；;：:！!]", detail[previous.end():], maxsplit=1)[0]
         subject = subject.removesuffix("了").strip("《》“”")
-        if declined and ("该课程的其他教学班" in subject or (title and subject == title and elected is False)):
+        if declined and "该课程的其他教学班" in subject:
             raise EamsError("rejected", "Already enrolled in a different section")
+        if declined and title and subject == title and elected is False:
+            # The failed attempt sets elected:false even for a section already held.
+            raise EamsError("duplicate", "Already enrolled in this course")
         this_lesson = subject in ("", "该课", "该门课", "该课程", "该门课程", "该教学班")
         if this_lesson and not header and not failure and elected is not False:
             return "already", "Already enrolled"
@@ -233,6 +248,7 @@ class Registrar:
         self.user = user
         self.origin = eams_origin(config)
         self.base = self.origin + "/eams/stdElectCourse"
+        self._elected = {}
 
     async def __aenter__(self):
         cookies = self.user.get("cookies")
@@ -295,16 +311,46 @@ class Registrar:
         text, _ = await self.request("!defaultPage.action", params={"electionProfile.id": profile})
         if not text.strip():
             raise EamsError("invalid", "Could not load the table. No courses submitted")
+        self._elected[profile] = _elected_ids(text)
         return text
 
     async def select(self, profile, course_id):
-        text, delay = await self.request(
-            "!batchOperator.action",
-            params={"profileId": profile},
-            data={"optype": "true", "operator0": f"{course_id}:true:0"},
-            timeout=1.5,
-        )
-        return selection_receipt(text, delay, course_id=course_id)
+        try:
+            text, delay = await self.request(
+                "!batchOperator.action",
+                params={"profileId": profile},
+                data={"optype": "true", "operator0": f"{course_id}:true:0"},
+                timeout=1.5,
+            )
+            result = selection_receipt(text, delay, course_id=course_id)
+        except EamsError as exc:
+            if exc.code in {"network", "unavailable"}:
+                # The registrar may have taken the seat before the response was lost.
+                self._elected.pop(profile, None)
+            if exc.code != "duplicate":
+                raise
+            return await self._resolve_duplicate(profile, course_id)
+        if profile in self._elected:
+            self._elected[profile].add(str(course_id))
+        return result
+
+    async def _resolve_duplicate(self, profile, course_id):
+        unclear = "Could not verify the enrolled section. Check the portal before retrying"
+        if profile not in self._elected:
+            await asyncio.sleep(ACCOUNT_GAP)
+            try:
+                await self.activate(profile)
+            except EamsError as exc:
+                # A failed verification must not trigger another enrollment POST.
+                if exc.transient or exc.code in {"error", "invalid"}:
+                    raise EamsError("unknown", unclear, exc.retry_after) from exc
+                raise
+        held = self._elected[profile]
+        if not held:
+            raise EamsError("unknown", unclear)
+        if str(course_id) in held:
+            return "already", "Already enrolled"
+        raise EamsError("rejected", "Already enrolled in a different section")
 
     async def lessons(self, profile):
         text, _ = await self.request("!data.action", params={"profileId": profile}, timeout=10)
