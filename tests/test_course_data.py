@@ -141,6 +141,7 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
             batch_receipt("选课成功", "defaultElected: true"),
             batch_receipt("选课成功", "elected: true, elected: false"),
+            batch_receipt("选课成功", ENROLLED, operation=PERCENT_LIMIT),
             receipt + batch_receipt("选课成功", ENROLLED, lesson_id=910002),
             batch_receipt("退课成功", ENROLLED),
             batch_receipt("未选课成功", ENROLLED),
@@ -229,6 +230,55 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                     call(".action"), call("!defaultPage.action", params={"electionProfile.id": "8"}),
                     *[submit(lesson) for lesson in lessons],
                 ])
+
+    async def test_an_unreadable_table_cannot_rule_out_the_requested_section(self):
+        for page in (
+            "<p>Table</p>",
+            '<script>var electedIds = {}; electedIds["l910002"] = true; electedIds["l910001"] = flag;</script>',
+        ):
+            with self.subTest(page=page):
+                registrar = Registrar({}, {})
+                registrar.request = AsyncMock(side_effect=[
+                    (page, 0), ("选课成功", 0), (batch_receipt(DUPLICATE, DECLINED), 0),
+                ])
+                await registrar.activate("8")
+                await registrar.select("8", "910003")
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                self.assertEqual(caught.exception.code, "unknown")
+                self.assertEqual(registrar.request.await_count, 3)
+
+    async def test_only_an_interrupted_submission_needs_a_fresh_table_for_a_duplicate(self):
+        user = {
+            "cookies": {"JSESSIONID": "example", "SERVERNAME": "example"},
+            "tables": [{"profileId": "8", "course_ids": [["910001", "910003"]]}],
+        }
+        other = '<script>var electedIds = {}; electedIds["l910002"] = true;</script>'
+        self.enterContext(patch("shiep.eams.ACCOUNT_GAP", 0))
+        for verification, expected in (
+            ((other, 0), ["network", "rejected", "selected"]),
+            (("<p>Table</p>", 0), ["network", "unknown"]),
+            (EamsError("network", "timeout"), ["network", "unknown"]),
+            (EamsError("expired", "expired"), ["network", "expired"]),
+        ):
+            with self.subTest(verification=verification), patch.object(Registrar, "request") as request:
+                request.side_effect = [
+                    ("Entry", 0), (other, 0), EamsError("network", "timeout"),
+                    (batch_receipt(DUPLICATE, DECLINED), 0), verification, ("选课成功", 0),
+                ]
+                job = Selection({}, [user], endless=True)
+                job.wait = AsyncMock(return_value=True)
+                await job.run(lambda item: None)
+                group, = job.courses
+                self.assertEqual(group.receipts, expected)
+                self.assertEqual((group.status, group.attempts), (expected[-1], len(expected)))
+                calls = request.await_args_list
+                self.assertEqual(calls[1], call("!defaultPage.action", params={"electionProfile.id": "8"}))
+                self.assertEqual(calls[4], calls[1])
+                operators = [c.kwargs["data"]["operator0"] for c in calls if "data" in c.kwargs]
+                fallback = ["910003:true:0"] if "rejected" in expected else []
+                self.assertEqual(operators, ["910001:true:0"] * 2 + fallback)
+                self.assertEqual(len(calls), 3 + len(operators))
 
     async def test_lesson_restrictions_take_priority_over_a_capacity_notice(self):
         registrar = Registrar({}, {})
