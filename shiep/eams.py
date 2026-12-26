@@ -172,7 +172,7 @@ def _confirms_enrollment(text):
 def _limit_reason(rows) -> EamsError | None:
     # A batch seat limit alone means full. A lesson's own refusal takes precedence.
     lesson_failed = any(row.startswith("选课失败") for row in rows)
-    full = False
+    seat_limit = False
     for row in rows:
         declined = row.startswith(("选课失败", "操作失败"))
         batch_notice = row.startswith("操作失败")
@@ -187,8 +187,8 @@ def _limit_reason(rows) -> EamsError | None:
             if "学分" in clause and not seats:
                 return EamsError("rejected", "Credit limit exceeded")
             if (filled or seats) and not (batch_notice and lesson_failed):
-                full = True
-    if full:
+                seat_limit = True
+    if seat_limit:
         return EamsError("full", "Course full")
     return None
 
@@ -205,15 +205,21 @@ def _failure_reason(rows, delay) -> EamsError | None:
     for row in rows:
         detail = row.removeprefix("操作失败").removeprefix("选课失败").lstrip("：:,，")
         gateway = detail.lower().removeprefix("http")
-        if gateway == "503" or gateway.startswith("503service") or _contains(detail, "服务暂不可用（503）", "服务暂不可用(503)"):
+        if (
+            gateway == "503" or gateway.startswith("503service")
+            or _contains(detail, "服务暂不可用（503）", "服务暂不可用(503)")
+        ):
             return EamsError("unavailable", "Registrar unavailable", delay)
 
     # Failure to check a rule says nothing about eligibility.
-    if _contains(text.lower(), "错误", "error", "fail") or any(
-        "失败" in row.partition(check)[2] for row in rows for check in ("检查", "查询", "获取", "检测")
-    ):
-        return EamsError("error", "Enrollment request failed", delay)
-    if "冲突" in text.replace("冲突检查通过", "").replace("冲突检测通过", ""):
+    for row in rows:
+        before_failure = row.rpartition("失败")[0]
+        if _contains(row.lower(), "错误", "error", "fail") or _contains(before_failure, "检查", "查询", "获取", "检测"):
+            return EamsError("error", "Enrollment request failed", delay)
+
+    for suffix in text.split("冲突")[1:]:
+        if suffix.startswith(("检查", "检测")) and suffix[2:].lstrip("：:").startswith(("通过", "已通过")):
+            continue
         return EamsError("conflict", "Course conflict")
     if _contains(
         text, "不符合选课条件", "不符合选课要求", "不满足选课条件", "不满足选课要求",
@@ -253,7 +259,9 @@ def selection_receipt(text, delay=0, *, course_id=None):
     if declined and elected is True:
         raise unclear
 
-    _, previous, subject = text.replace("已经选过", "已选过").partition("已选过")
+    _, previous, subject = text.partition("已经选过")
+    if not previous:
+        _, previous, subject = text.partition("已选过")
     subject = subject.removeprefix("了")
     if previous and not subject.startswith(("的", "其他课程")):
         # A course title alone cannot identify the section already held.

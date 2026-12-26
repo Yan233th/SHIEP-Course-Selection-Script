@@ -21,9 +21,11 @@ EAMS displays a confirmation such as `信号与系统[EE321.01]选课成功`. Th
 
 For `信号与系统[EE321.02]选课失败:你已经选过信号与系统`, EAMS sets `elected` to `false` for the failed attempt even when the student already holds that section. The client checks the requested lesson ID against the account's `electedIds` from that table's activation page. A match completes the group as already enrolled. If the table lists other enrollments and omits this lesson, the duplicate refers to a different section and the next choice can proceed.
 
-The client separates the course title and the list of conflicting courses from the result. A confirmation can include further instructions such as `请查看课表`. Wishes and conditional instructions alone cannot confirm enrollment. A failed check takes priority over the rule it mentions, so `检查课程冲突时发生错误` retries the request.
+The client reads each result row separately and excludes course titles and the list of conflicting courses. A confirmation can include instructions such as `请查看课表`. A queued request such as `操作成功，正在排队` leaves the group unconfirmed. Wishes and conditional instructions alone cannot confirm enrollment.
 
-A percentage cap on its own means the class is full. When a second row reports a conflict or restricts the lesson to a particular class or group, that specific refusal takes priority and the next choice can proceed. An enrollment cap and a credit limit also have different effects. In `2学分，选课人数已达上限` the class is full, while `已达到选课学分上限` rules out the choice.
+A failed check takes priority over the rule it mentions, so `检查课程冲突时发生错误` retries the request. A passed check such as `冲突检查通过` says nothing about enrollment. If the same response reports `名额已满`, the class is full.
+
+A batch percentage cap on its own means the class is full. A lesson's own failure takes precedence over that notice regardless of row order. Conflicts, eligibility restrictions and credit limits take priority over seat limits even if the seat limit appears first. In `2学分，选课人数已达上限` the class is full, while `名额已满，学分达到上限` rules out the choice.
 
 Questions, negated conflicts and mixed success and failure messages leave the group unconfirmed. The absence of an error never proves enrollment. A 503 error page served with HTTP 200 counts as a request error and respects `Retry-After`.
 
