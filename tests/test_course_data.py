@@ -282,7 +282,7 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(operators, ["910001:true:0"] * 2 + fallback)
                 self.assertEqual(len(calls), 3 + len(operators))
 
-    async def test_lesson_restrictions_take_priority_over_a_capacity_notice(self):
+    async def test_lesson_failures_take_priority_over_a_capacity_notice(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock()
         notice = "<tr><td>提示</td></tr>"
@@ -292,16 +292,19 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             (NO_GROUP, "rejected"),
             (CLASS_ONLY, "rejected"),
             ("选课失败：学分达到上限", "rejected"),
+            ("选课失败：503", "unavailable"),
+            ("选课失败：请联系教务处", "error"),
         ):
             lesson = batch_receipt(message, DECLINED)
             both = batch_receipt(message, DECLINED, operation=PERCENT_LIMIT)
             for page in (lesson, both, notice + both, lesson + notice + capacity):
                 with self.subTest(page=page):
-                    registrar.request.return_value = page, 0
+                    registrar.request.return_value = page, 12
                     with self.assertRaises(EamsError) as caught:
                         await registrar.select("8", "910001")
                     self.assertEqual(caught.exception.code, expected)
-                    self.assertFalse(caught.exception.transient)
+                    self.assertEqual(caught.exception.transient, expected == "unavailable")
+                    self.assertEqual(caught.exception.retry_after, 12 if expected in ("unavailable", "error") else 0)
 
     async def test_capacity_notice_alone_is_full(self):
         registrar = Registrar({}, {})

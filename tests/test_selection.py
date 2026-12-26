@@ -137,6 +137,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("超过容量上限", "full"),
             ("冲突检查通过，名额已满", "full"),
             ("检查课程冲突时发生错误", "error"),
+            ("检查课程冲突：失败", "error"),
+            ("选课失败：获取学分限制：失败", "error"),
             ("获取学分限制失败", "error"),
         ):
             with self.subTest(text=text):
@@ -197,6 +199,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             "操作成功，但选课人数达到上限",
             "操作成功，正在排队，请稍后查看结果",
             "操作成功，排队中",
+            "选课成功，无法确认选课结果",
+            "无法判断学分是否达到上限",
             "冲突检查通过",
             "时间冲突检测通过",
             "课程号503",
