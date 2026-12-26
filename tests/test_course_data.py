@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 from aiohttp_socks import ProxyError, ProxyTimeoutError
 
@@ -14,6 +14,25 @@ from shiep.course_data import (
     seat_counts,
 )
 from shiep.eams import EamsError, Registrar, check_response, retry_after
+
+
+def batch_receipt(message, update, *, lesson_id=910001):
+    """Synthetic EAMS markup with fictional course data, independent of the simulator."""
+    return f"""
+        <table>
+          <tr>
+            <td><div style="color:green">测试课程甲(1)[0000001.01]{message}</br></div></td>
+            <script type="text/javascript">
+              if (window.electCourseTable) {{
+                window.electCourseTable.lessons({{id: {lesson_id}}})
+                    .update({{ {update} }});
+                jQuery("#elected-910002").html("2");
+              }}
+            </script>
+          </tr>
+          <tr><td id="notice"></td></tr>
+        </table>
+    """
 
 
 class CourseDataTests(unittest.TestCase):
@@ -95,30 +114,35 @@ class CourseDataTests(unittest.TestCase):
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
     async def test_enrollment_receipt_identifies_the_submitted_lesson(self):
-        # An anonymized batchOperator response. Only the lesson update carries the ID.
-        receipt = """<table><tr><td><div>课程设计(1)[1234567.01]选课成功</br></div></td>
-            <script type="text/javascript">
-                if (window.electCourseTable) {
-                    window.electCourseTable.lessons({id:910001})
-                        .update({virtualCost: 0, preElect: false, defaultElected: true, elected: true});
-                }
-            </script></tr></table>"""
-        registrar = Registrar({}, {})
-        registrar.request = AsyncMock(return_value=(receipt, 0))
+        enrolled = "virtualCost: 0, preElect: false, defaultElected: true, elected: true"
+        withdrawn = "virtualCost: null, preElect: false, defaultElected: false, elected: false"
+        receipt = batch_receipt("选课成功", enrolled)
+        dropped = batch_receipt("退课成功", withdrawn)
+
+        registrar = Registrar({"EAMS_ORIGIN": "https://registrar.invalid"}, {})
+        registrar.session = MagicMock()
+        response = registrar.session.request.return_value.__aenter__.return_value
+        response.status = 200
+        response.headers = {"Content-Type": "text/html; charset=utf-8"}
+        response.text.return_value = receipt
         self.assertEqual(await registrar.select("8", "910001"), ("selected", "Enrolled"))
-        dropped = receipt.replace("选课成功", "退课成功").replace("true", "false")
-        registrar.request.return_value = (f"<!--{dropped}-->{receipt}", 0)
+        request = registrar.session.request.call_args
+        self.assertEqual(request.args, ("POST", registrar.base + "!batchOperator.action"))
+        self.assertEqual(request.kwargs["params"], {"profileId": "8"})
+        self.assertEqual(request.kwargs["data"], {"optype": "true", "operator0": "910001:true:0"})
+
+        response.text.return_value = f"<!--{dropped}-->{receipt}"
         self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
         for page in (
             dropped,
-            receipt.replace("910001", "910002"),
-            receipt.replace("elected: true", "elected: false"),
-            receipt.replace("选课成功", "退课成功"),
-            receipt.replace("选课成功", "未选课成功"),
-            receipt.replace("选课成功", "选课成功，学分已达上限"),
+            batch_receipt("选课成功", enrolled, lesson_id=910002),
+            batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
+            batch_receipt("退课成功", enrolled),
+            batch_receipt("未选课成功", enrolled),
+            batch_receipt("选课成功，学分已达上限", enrolled),
         ):
             with self.subTest(page=page):
-                registrar.request.return_value = (page, 0)
+                response.text.return_value = page
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
