@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from shiep.config import write_config
@@ -12,14 +13,26 @@ from shiep.eams import EamsError, Registrar, check_response
 from shiep.selection import Selection
 from shiep.webui.app import make_app
 from shiep.webui.runs import LOG_LIMIT
-from simulator.server import COOKIES, TERM, make_target, sample_config
+from simulator.server import ACCOUNTS, COOKIES, TERM, make_target, sample_config
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
         self.random = self.enterContext(patch("simulator.server.random", return_value=0.5))
-        target = await self.enterAsyncContext(TestServer(make_target()))
+        self.submissions = {}
+
+        @web.middleware
+        async def record(request, handler):
+            if request.method == "POST":
+                form = await request.post()
+                session = request.cookies.get("JSESSIONID")
+                self.submissions.setdefault(session, []).append((request.query.get("profileId"), form.get("operator0")))
+            return await handler(request)
+
+        app = make_target()
+        app.middlewares.insert(0, record)
+        target = await self.enterAsyncContext(TestServer(app))
         self.server = str(target.make_url("/")).rstrip("/")
         path = self.path.with_name("sample.toml")
         write_config(path, sample_config(self.server))
@@ -57,7 +70,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.config["origin"], self.server)
         self.assertNotIn("demo-student", json.dumps(self.config))
         results = await self.post("validate")
-        self.assertEqual([row["status"] for row in results], ["valid", "valid"])
+        self.assertEqual([(row["label"], row["status"]) for row in results], [
+            ("林同学", "valid"), ("陈同学", "valid"),
+        ])
         await self.post(
             "config",
             action="account",
@@ -66,8 +81,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             JSESSIONID="wrong",
             SERVERNAME="wrong",
         )
-        self.assertEqual((await self.post("validate", label="A"))[0]["status"], "expired")
-        await self.post("catalog", status=502, label="A")
+        result, = await self.post("validate", label="A")
+        self.assertEqual((result["label"], result["status"]), ("A", "expired"))
+        self.assertIn("Session expired", await self.post("catalog", status=502, label="A"))
+        self.assertEqual(self.submissions, {})
 
     async def test_proxy_settings_never_proxy_loopback(self):
         form = dict(action="network")
@@ -79,9 +96,12 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view["origin"], self.server)
         self.assertFalse(view["isDefaultOrigin"])
         with patch("shiep.eams.ProxyConnector.from_url", side_effect=AssertionError("unexpected proxy")):
-            self.assertEqual((await self.post("validate", label="林同学"))[0]["status"], "valid")
+            result, = await self.post("validate", label="林同学")
+            self.assertEqual((result["label"], result["status"]), ("林同学", "valid"))
             catalog = await self.post("catalog", label="林同学", profileId="general")
-            self.assertEqual(len(catalog["tables"]["general"]), 6)
+            self.assertEqual(list(catalog["tables"]), ["general"])
+            self.assertEqual([row["id"] for row in catalog["tables"]["general"]], ["g1", "g2", "g3", "g4", "g5", "g6"])
+            self.assertEqual(catalog["warnings"], [])
         await self.post("config", **form, proxy="")
         self.assertEqual(self.config["proxy"], "")
 
@@ -172,10 +192,18 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.client.post("/api/runs", data="{}", headers={"Origin": self.origin})).status, 415
         )
-        await self.post("config", status=409, revision="old", action="remove", label="林同学")
-        await self.post("runs", status=400, labels=[])
-        await self.post("runs", status=400, labels=["林同学"])
-        await self.post("runs", status=400, labels=["林同学", " 林同学"])
+        error = await self.post("config", status=409, revision="old", action="remove", label="林同学")
+        self.assertIn("Settings changed", error)
+        for labels, reason in (
+            ([], "Select an account"), (["林同学"], "no planned courses"),
+            (["林同学", " 林同学"], "only once"), (["Missing"], "Account not found"),
+        ):
+            with self.subTest(labels=labels):
+                self.assertIn(reason, await self.post("runs", status=400, labels=labels))
+        self.assertEqual(await (await self.client.get("/api/config")).json(), self.config)
+        self.assertEqual(self.submissions, {})
+        async with self.client.get("/api/events") as events:
+            self.assertIsNone((await self.event(events))["run"])
 
     async def test_discover_with_unsaved_or_stored_cookies_without_changing_config(self):
         before = self.config
@@ -186,28 +214,40 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 {"profileId": "major", "name": "专业选修"},
             ])
             self.assertEqual(await self.post("tables", previous="林同学"), tables)
-            await self.post("tables", status=502, previous="林同学", JSESSIONID="expired")
-            await self.post("tables", status=502)
+            error = await self.post("tables", status=502, previous="林同学", JSESSIONID="expired")
+            self.assertIn("Session expired", error)
+            self.assertIn("JSESSIONID and SERVERNAME", await self.post("tables", status=502))
             lessons.assert_not_awaited()
             seats.assert_not_awaited()
         self.assertEqual(await (await self.client.get("/api/config")).json(), before)
 
     async def test_query_and_partial_failure(self):
         result = await self.post("catalog", label="林同学")
-        self.assertEqual([len(rows) for rows in result["tables"].values()], [6, 4])
-        self.assertIn("910001", {row["id"] for row in result["tables"]["major"]})
+        tables = result["tables"]
+        self.assertEqual({pid: [row["id"] for row in rows] for pid, rows in tables.items()}, {
+            "general": ["g1", "g2", "g3", "g4", "g5", "g6"],
+            "major": ["m1", "m2", "m3", "910001"],
+        })
+        self.assertEqual(result["term"], TERM)
+        self.assertEqual(result["warnings"], [])
+        ids = {row["id"] for rows in tables.values() for row in rows}
+        self.assertEqual(set(result["counts"]), ids | {"990001"})
         self.assertEqual(result["counts"]["910001"], {"enrolled": 0, "limit": 60})
-        self.assertGreater(len(result["counts"]), sum(map(len, result["tables"].values())))
-        self.assertIsNone(result["counts"]["m3"]["limit"])
-        self.assertEqual(result["counts"]["g2"]["enrolled"], 22)
-        await self.post("catalog", status=400, label="林同学", profileId="wrong")
+        self.assertEqual(result["counts"]["990001"], {"enrolled": 10, "limit": 30})
+        self.assertEqual(result["counts"]["m3"], {"enrolled": None, "limit": None})
+        self.assertEqual(result["counts"]["g2"], {"enrolled": 22, "limit": 40})
+        error = await self.post("catalog", status=400, label="林同学", profileId="wrong")
+        self.assertIn("Course table not found", error)
         await self.post("config", action="inquiry", account="林同学", semesterId="wrong")
         result = await self.post("catalog", label="林同学", profileId="general")
-        self.assertEqual(len(result["tables"]["general"]), 6)
+        self.assertEqual(result["tables"], {"general": tables["general"]})
         self.assertEqual(result["term"], TERM)
         self.assertEqual(self.config["inquiry"]["semesterId"], "wrong")
-        self.assertTrue(result["warnings"])
+        warning, = result["warnings"]
+        self.assertIn("Seat counts unavailable", warning)
+        self.assertIn("HTTP 400", warning)
         self.assertEqual(result["counts"], {})
+        self.assertEqual(self.submissions, {})
 
     async def test_table_http_error_preserves_catalog_and_retries_during_enrollment(self):
         activate = Registrar.activate
@@ -223,7 +263,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             result = await self.post("catalog", label="林同学")
             self.assertEqual(calls, ["general", "major"])
             self.assertEqual(list(result["tables"]), ["general"])
-            self.assertIn("HTTP 500", result["warnings"][0])
+            warning, = result["warnings"]
+            self.assertIn("Table major", warning)
+            self.assertIn("HTTP 500", warning)
             calls.clear()
             await self.post("config", action="plan", edits=[
                 {"label": "林同学", "profileId": "major", "course_ids": ["m1"]}
@@ -232,6 +274,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with self.client.get("/api/events") as events:
                 course, = (await self.event(events, "finished"))["run"]["courses"]
         self.assertEqual(calls, ["major", "major"])
+        self.assertEqual((course["id"], course["status"], course["attempts"]), ("m1", "selected", 1))
         self.assertEqual(course["receipts"], ["selected"])
 
     async def test_mixed_terms_leave_the_choice_to_the_user(self):
@@ -239,8 +282,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(Registrar, "activate", side_effect=pages):
             result = await self.post("catalog", label="林同学")
         self.assertIsNone(result["term"])
-        self.assertEqual(len(result["tables"]), 2)
-        self.assertIn("different terms", result["warnings"][0])
+        self.assertEqual(list(result["tables"]), ["general", "major"])
+        warning, = result["warnings"]
+        self.assertIn("different terms", warning)
 
     async def test_single_table_and_seat_checks_return_the_whole_term(self):
         result = await self.post("catalog", label="陈同学", profileId="general")
@@ -264,7 +308,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         result = await self.post("catalog", label="陈同学", profileId="general")
         self.assertEqual(result["tables"]["general"][0]["teacher"], "沈清")
         self.assertEqual(result["counts"], {})
-        self.assertIn("Session expired", result["warnings"][0])
+        warning, = result["warnings"]
+        self.assertIn("Seat counts unavailable", warning)
+        self.assertIn("Session expired", warning)
         error = await self.post("check", status=502)
         self.assertIn("Session expired", error)
 
@@ -283,9 +329,12 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             run = (await self.event(events, "finished"))["run"]
         group, = run["courses"]
         self.assertEqual((group["id"], group["status"]), ("g2", "selected"))
-        limit = self.config["maxAttempts"]
-        self.assertEqual(group["previous"], [[limit, "full"]])
-        self.assertEqual(group["receipts"], ["full"] * limit + ["selected"])
+        self.assertEqual(group["attempts"], 11)
+        self.assertEqual(group["previous"], [[10, "full"]])
+        self.assertEqual(group["receipts"], ["full"] * 10 + ["selected"])
+        self.assertEqual(self.submissions, {
+            COOKIES["JSESSIONID"]: [("general", "g4:true:0")] * 10 + [("general", "g2:true:0")],
+        })
         self.assertIn("general / g4: Course full. Trying g2 next", run["log"][-2])
         self.assertIn("general / g2  Enrolled", run["log"][-1])
         self.assertEqual(group["choices"][1]["teacher"], "周遥")
@@ -295,21 +344,27 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unconfirmed_reply_after_enrollment_never_submits_an_alternative(self):
         await self.post("config", action="plan", edits=[
-            {"label": "林同学", "profileId": "general", "course_ids": [["g1", "g2"]]}
+            {"label": "林同学", "profileId": "general", "course_ids": [["g1", "g2"], "g5"]}
         ])
         request = Registrar.request
 
         async def ambiguous(client, suffix, **options):
             response = await request(client, suffix, **options)
-            if suffix == "!batchOperator.action":
+            if suffix == "!batchOperator.action" and options["data"]["operator0"] == "g1:true:0":
                 return "未发现时间冲突", 0
             return response
 
         with patch.object(Registrar, "request", ambiguous):
             await self.post("runs", status=201, labels=["林同学"])
             async with self.client.get("/api/events") as events:
-                group, = (await self.event(events, "finished"))["run"]["courses"]
+                group, other = (await self.event(events, "finished"))["run"]["courses"]
         self.assertEqual((group["id"], group["status"], group["attempts"]), ("g1", "unknown", 1))
+        self.assertEqual(group["receipts"], ["unknown"])
+        self.assertEqual(group["previous"], [])
+        self.assertEqual((other["id"], other["status"], other["receipts"]), ("g5", "selected", ["selected"]))
+        self.assertEqual(self.submissions, {
+            COOKIES["JSESSIONID"]: [("general", "g1:true:0"), ("general", "g5:true:0")],
+        })
         counts = await self.post("check")
         self.assertEqual(counts["g1"]["enrolled"], 35)
         self.assertEqual(counts["g2"]["enrolled"], 22)
@@ -332,11 +387,16 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(run["rehearsal"])
         self.assertEqual(run["id"], result["id"])
         group, missing = run["courses"]
-        self.assertEqual((group["id"], group["status"]), ("g3", "verified"))
+        self.assertEqual((group["label"], group["id"], group["status"], group["attempts"]),
+                         (label, "g3", "verified", 2))
+        self.assertEqual(group["receipts"], ["conflict", "verified"])
         self.assertEqual([c["teacher"] for c in group["choices"]], ["周遥", "陆川"])
         self.assertEqual(group["previous"], [[1, "conflict"]])
-        self.assertEqual((missing["status"], missing["attempts"]), ("invalid", 0))
+        self.assertEqual((missing["label"], missing["id"], missing["status"], missing["attempts"]),
+                         ("林同学", "m1", "invalid", 0))
+        self.assertEqual(missing["receipts"], [])
         self.assertTrue(missing["missing"])
+        self.assertEqual(self.submissions, {})
         self.assertEqual(await self.post("check"), counts)
         self.assertEqual(await (await self.client.get("/api/config")).json(), before)
         await self.post("runs", status=409, labels=[label])
@@ -346,6 +406,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(live["rehearsal"])
         course, = live["courses"]
         self.assertEqual((course["id"], course["status"]), ("g2", "selected"))
+        self.assertEqual(course["receipts"], ["selected"])
+        self.assertEqual(self.submissions, {ACCOUNTS[label]["JSESSIONID"]: [("general", "g2:true:0")]})
 
     async def test_rehearsal_request_cannot_be_mistaken_for_a_submission(self):
         label = "林同学"
@@ -403,16 +465,36 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             run = await self.post("runs", status=201, labels=labels)
             await self.post("runs", status=409, labels=labels)
             await self.post("config", status=409, action="remove", label="陈同学")
-            await self.event(events, "running")
-            self.assertIn("patch", await self.event(events))
+            initial = (await self.event(events, "running"))["run"]
+            self.assertEqual(initial["id"], run["id"])
+            update = await self.event(events)
+            self.assertEqual(update["runId"], run["id"])
+            index = update["index"]
+            self.assertIn(index, range(len(initial["courses"])))
+            change = update["patch"]
+            self.assertEqual(change["id"], initial["courses"][index]["id"])
+            self.assertEqual((change["status"], change["attempts"], change["receipts"]), ("sending", 1, []))
         async with self.client.get("/api/events") as events:
             final = (await self.event(events, "finished"))["run"]
         self.assertEqual(final["id"], run["id"])
         courses = final["courses"]
-        self.assertEqual(
-            [c["status"] for c in courses], ["selected", "selected", "selected", "full", "selected"]
-        )
-        self.assertEqual(courses[2]["receipts"], ["unavailable", "selected"])
+        self.assertEqual([
+            (c["label"], c["profileId"], c["id"], c["status"], c["attempts"], c["receipts"])
+            for c in courses
+        ], [
+            ("林同学", "general", "g1", "selected", 1, ["selected"]),
+            ("林同学", "major", "m1", "selected", 1, ["selected"]),
+            ("林同学", "general", "g3", "selected", 2, ["unavailable", "selected"]),
+            ("林同学", "general", "g4", "full", 10, ["full"] * 10),
+            ("陈同学", "general", "g1", "selected", 1, ["selected"]),
+        ])
+        self.assertEqual(self.submissions, {
+            COOKIES["JSESSIONID"]: [
+                ("general", "g1:true:0"), ("major", "m1:true:0"),
+                ("general", "g3:true:0"), ("general", "g4:true:0"), ("general", "g3:true:0"),
+            ] + [("general", "g4:true:0")] * 9,
+            ACCOUNTS["陈同学"]["JSESSIONID"]: [("general", "g1:true:0")],
+        })
         self.assertEqual(courses[0]["teacher"], "沈清")
         self.assertEqual(courses[0]["no"], "GE101.01")
         self.assertEqual(courses[0]["type"], "人文艺术")
@@ -422,7 +504,12 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.post("runs", status=201, labels=["陈同学"], previous=run["id"])
         async with self.client.get("/api/events") as events:
             again = (await self.event(events, "finished"))["run"]
-        self.assertEqual(again["courses"][0]["status"], "already")
+        self.assertNotEqual(again["id"], run["id"])
+        course, = again["courses"]
+        self.assertEqual((course["label"], course["id"], course["status"], course["attempts"]),
+                         ("陈同学", "g1", "already", 1))
+        self.assertEqual(course["receipts"], ["already"])
+        self.assertEqual((await self.post("check"))["g1"]["enrolled"], 36)
 
     async def test_transient_failure_does_not_consume_a_seat(self):
         self.random.return_value = 0
@@ -435,7 +522,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("runs", status=201, labels=["林同学"])
             async with self.client.get("/api/events") as events:
                 run = (await self.event(events, "finished"))["run"]
-        self.assertEqual(run["courses"][0]["receipts"], ["unavailable", "selected"])
+        course, = run["courses"]
+        self.assertEqual((course["id"], course["status"], course["attempts"]), ("g2", "selected", 2))
+        self.assertEqual(course["receipts"], ["unavailable", "selected"])
         self.assertEqual((await self.post("check"))["g2"]["enrolled"], 23)
 
     async def test_saved_attempt_limit_applies_to_the_next_run(self):
@@ -450,6 +539,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.get("/api/events") as events:
             group, = (await self.event(events, "finished"))["run"]["courses"]
         self.assertEqual(group["receipts"], ["full", "full", "selected"])
+        self.assertEqual((group["id"], group["status"], group["attempts"]), ("g2", "selected", 3))
         self.assertEqual(group["previous"], [[2, "full"]])
 
     async def test_releases_one_seat_shared_by_both_accounts(self):
@@ -463,15 +553,21 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("runs", status=201, labels=labels[:1])
             async with self.client.get("/api/events") as events:
                 first = (await self.event(events, "finished"))["run"]
-            self.assertEqual(first["courses"][0]["receipts"], ["full", "selected"])
+            winner, = first["courses"]
+            self.assertEqual((winner["label"], winner["status"], winner["attempts"]), ("林同学", "selected", 2))
+            self.assertEqual(winner["receipts"], ["full", "selected"])
             self.assertEqual((await self.post("check"))["m2"]["enrolled"], 40)
             await self.post("runs", status=201, labels=labels, previous=first["id"])
             async with self.client.get("/api/events") as events:
                 second = (await self.event(events, "finished"))["run"]
-            self.assertCountEqual([c["status"] for c in second["courses"]], ["already", "full"])
+            self.assertEqual([(c["label"], c["status"], c["attempts"], c["receipts"]) for c in second["courses"]], [
+                ("林同学", "already", 1, ["already"]), ("陈同学", "full", 10, ["full"] * 10),
+            ])
             self.assertEqual((await self.post("check"))["m2"]["enrolled"], 40)
 
     async def test_stop_interrupts_endless_wait(self):
+        # Keep the retry pending until the stop request even on a slow test runner.
+        self.enterContext(patch("shiep.selection.ACCOUNT_GAP", 60))
         await self.post(
             "config",
             action="plan",
@@ -490,8 +586,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await self.post("runs/stale/stop", status=404)
             await self.post(f"runs/{run['id']}/stop")
             stopped = (await self.event(events, "stopped"))["run"]
-        self.assertEqual(stopped["courses"][0]["receipts"], ["full"])
-        self.assertEqual(stopped["courses"][0]["status"], "stopped")
+        course, = stopped["courses"]
+        self.assertEqual((course["id"], course["status"], course["attempts"]), ("g4", "stopped", 1))
+        self.assertEqual(course["receipts"], ["full"])
+        self.assertEqual(self.submissions, {COOKIES["JSESSIONID"]: [("general", "g4:true:0")]})
 
     async def test_personal_titles_never_cross_accounts_or_depend_on_inquiry(self):
         await self.post("catalog", status=400, label=None)
@@ -562,7 +660,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         )
         view = await (await self.client.get("/api/config")).json()
         first, second = view["accounts"]
-        self.assertFalse(first["tables"][0]["details"])
+        self.assertEqual(first["tables"][0]["details"], {})
         self.assertEqual(second["tables"][0]["details"]["g1"]["teacher"], "沈清")
 
     async def test_long_run_keeps_total_attempts_and_bounds_history(self):
@@ -572,7 +670,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             edits=[{"label": "林同学", "profileId": "general", "course_ids": ["g4"]}],
         )
         attempts = LOG_LIMIT + 30
-        replies = [EamsError("full", "已满") for _ in range(attempts - 1)] + [("selected", "选课成功")]
+        replies = [EamsError("full", f"已满 #{i}") for i in range(1, attempts)] + [("selected", "选课成功")]
         with (
             patch.object(Selection, "wait", AsyncMock(return_value=True)),
             patch.object(Registrar, "select", side_effect=replies),
@@ -581,7 +679,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             async with self.client.get("/api/events") as events:
                 run = (await self.event(events, "finished"))["run"]
         self.assertEqual(len(run["log"]), LOG_LIMIT)
-        course = run["courses"][0]
+        self.assertIn(f"已满 #{attempts - LOG_LIMIT + 1}.", run["log"][0])
+        self.assertIn("g4  选课成功", run["log"][-1])
+        course, = run["courses"]
+        self.assertEqual((course["id"], course["status"]), ("g4", "selected"))
         self.assertEqual(course["attempts"], attempts)
-        self.assertEqual(len(course["receipts"]), 24)
-        self.assertEqual(course["receipts"][-1], "selected")
+        self.assertEqual(course["receipts"], ["full"] * 23 + ["selected"])

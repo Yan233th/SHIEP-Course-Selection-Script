@@ -214,39 +214,40 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             "cookies": {"JSESSIONID": "example", "SERVERNAME": "example"},
             "tables": [{"profileId": "8", "course_ids": [["910001", "910003"]]}],
         }
+
         def submit(lesson):
-            return call("!batchOperator.action", params={"profileId": "8"},
-                        data={"optype": "true", "operator0": f"{lesson}:true:0"}, timeout=1.5)
+            return call(
+                "!batchOperator.action", params={"profileId": "8"},
+                data={"optype": "true", "operator0": f"{lesson}:true:0"}, timeout=1.5,
+            )
 
         # The same failure update sets elected:false even when the requested section is held.
-        for held, message, expected in (
-            ("910001", DUPLICATE, "already"),
-            ("910002", DUPLICATE, "rejected"),
-            ("910002", DUPLICATE + "了，请勿重复选课", "rejected"),
-            ("910002", "选课失败:您已选过了《测试课程甲(1)》", "rejected"),
+        same = (["910001"], ["already"], [])
+        other = (["910001", "910003"], ["rejected", "selected"], [(1, "rejected")])
+        for held, message, (lessons, receipts, previous) in (
+            ("910001", DUPLICATE, same),
+            ("910002", DUPLICATE, other),
+            ("910002", DUPLICATE + "了，请勿重复选课", other),
+            ("910002", "选课失败:您已选过了《测试课程甲(1)》", other),
         ):
             page = f'<script>var electedIds = {{}}; electedIds["l{held}"] = true;</script>'
             with self.subTest(held=held, message=message), patch.object(Registrar, "request") as request:
                 request.side_effect = [
                     ("<p>Entry</p>", 0), (page, 0),
                     (batch_receipt(message, DECLINED), 0),
-                    (batch_receipt("选课成功", "elected: true", lesson_id=910003), 0),
+                    ("备选课[0000003.01]选课成功", 0),
                 ]
                 job = Selection({"MAX_ATTEMPTS": 2}, [user])
                 await job.run(lambda item: None)
                 course, = job.courses
-                calls = [call(".action"), call("!defaultPage.action", params={"electionProfile.id": "8"}),
-                         submit("910001")]
-                if expected == "already":
-                    self.assertEqual(course.receipts, ["already"])
-                    self.assertEqual((course.course_id, course.status, course.attempts), ("910001", "already", 1))
-                    self.assertEqual(course.previous, [])
-                else:
-                    calls.append(submit("910003"))
-                    self.assertEqual(course.receipts, ["rejected", "selected"])
-                    self.assertEqual((course.course_id, course.status, course.attempts), ("910003", "selected", 2))
-                    self.assertEqual(course.previous, [(1, "rejected")])
-                self.assertEqual(request.await_args_list, calls)
+                self.assertEqual(course.receipts, receipts)
+                self.assertEqual(course.previous, previous)
+                self.assertEqual((course.course_id, course.status, course.attempts),
+                                 (lessons[-1], receipts[-1], len(lessons)))
+                self.assertEqual(request.await_args_list, [
+                    call(".action"), call("!defaultPage.action", params={"electionProfile.id": "8"}),
+                    *[submit(lesson) for lesson in lessons],
+                ])
 
     async def test_lesson_restrictions_take_priority_over_a_capacity_notice(self):
         registrar = Registrar({}, {})

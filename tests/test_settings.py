@@ -32,7 +32,7 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(view))
         self.assertTrue(view["accounts"][0]["configured"])
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
-        self.save(
+        updated = self.save(
             action="account",
             label="B",
             previous="A",
@@ -40,7 +40,11 @@ class SettingsTests(unittest.TestCase):
             JSESSIONID="updated",
             SERVERNAME="",
         )
-        user = self.settings.read()[0]["USER_CONFIGS"][0]
+        self.assertNotIn("updated", json.dumps(updated))
+        self.assertNotIn("node-secret", json.dumps(updated))
+        self.assertEqual(updated, self.settings.read()[1])
+        user, = tomllib.loads(self.path.read_text())["USER_CONFIGS"]
+        self.assertEqual(user["label"], "B")
         self.assertEqual(user["cookies"], {"JSESSIONID": "updated", "SERVERNAME": "node-secret"})
 
     def test_conflict_does_not_overwrite(self):
@@ -75,28 +79,36 @@ class SettingsTests(unittest.TestCase):
         self.save(**edit, tables=[{"profileId": "10"}])
         self.save(action="plan", edits=[{"label": "A", "profileId": "10", "course_ids": ["x"]}])
         before = self.path.read_bytes()
-        for data in ({}, {"tables": []}):
-            with self.assertRaises(ConfigError):
+        for data, reason in (({}, "list of course tables"), ({"tables": []}, "Confirm removal")):
+            with self.subTest(data=data), self.assertRaisesRegex(ConfigError, reason):
                 self.save(**edit, **data)
             self.assertEqual(self.path.read_bytes(), before)
         view = self.save(**edit, tables=[], confirmRemoval=True)
         self.assertEqual(view["accounts"][0]["tables"], [])
+        self.assertEqual(tomllib.loads(self.path.read_text())["USER_CONFIGS"][0]["tables"], [])
 
     def test_invalid_file_and_failed_replace(self):
         self.path.write_text("this is invalid TOML")
-        with self.assertRaises(ConfigError):
+        with self.assertRaises(ConfigError) as caught:
             self.create()
+        self.assertIsInstance(caught.exception.__cause__, tomllib.TOMLDecodeError)
         self.assertEqual(self.path.read_text(), "this is invalid TOML")
         self.path.write_text("existing = true")
-        with patch("shiep.config.os.replace", side_effect=OSError), self.assertRaises(ConfigError):
-            self.create()
+        failure = OSError("cannot replace")
+        with patch("shiep.config.os.replace", side_effect=failure) as replace:
+            with self.assertRaises(ConfigError) as caught:
+                self.create()
+        self.assertIs(caught.exception.__cause__, failure)
+        replace.assert_called_once()
+        self.assertEqual(replace.call_args.args[1], self.path)
         self.assertEqual(self.path.read_text(), "existing = true")
         self.assertEqual(list(self.root.iterdir()), [self.path])
 
     def test_proxy_address_controls_routing(self):
         form = dict(action="network")
         for address in (None, "bad", "socks5://a b:1080", "http://localhost:70000", "http://localhost"):
-            with self.subTest(address=address), self.assertRaises(ConfigError):
+            reason = "required fields" if address is None else "proxy address"
+            with self.subTest(address=address), self.assertRaisesRegex(ConfigError, reason):
                 self.save(**form, proxy=address)
             self.assertFalse(self.path.exists())
         address = "socks5://127.0.0.1:1080"
@@ -110,7 +122,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.save(**form, proxy="  ")["proxy"], "")
         config, _ = self.settings.read()
         self.assertFalse(config["USE_PROXY"])
-        self.assertFalse(config["proxies"]["all"])
+        self.assertEqual(config["proxies"]["all"], "")
 
     def test_proxy_login_stays_private_and_only_on_the_same_address(self):
         address = "socks5h://user:proxy-secret@[::1]:1080"
@@ -146,25 +158,39 @@ class SettingsTests(unittest.TestCase):
             saved["USER_CONFIGS"][0]["tables"][0],
             {"profileId": 10, "custom": True, "course_ids": ["7", "8"]},
         )
-        with self.assertRaises(ConfigError):
+        before = target.read_bytes()
+        with self.assertRaisesRegex(ConfigError, "Confirm removal"):
             self.save(action="account", previous="A", label="A", tables=[{"profileId": "11"}])
+        self.assertEqual(target.read_bytes(), before)
 
     def test_bad_plan_is_atomic(self):
         self.create()
         before = self.path.read_bytes()
-        for bad in (
-            ["x", "x"], ["\na"], ["id:true:0"], [{}], "123",
-            [[]], [["x"]], [["x", ["y", "z"]]], ["1", [1, 2]], [["a", "b"], ["c", "a"]],
+
+        def edit_both(plan):
+            return self.save(action="plan", edits=[
+                {"label": "A", "profileId": "10", "course_ids": ["first"]},
+                {"label": "A", "profileId": "11", "course_ids": plan},
+            ])
+
+        for bad, reason in (
+            (["x", "x"], "only once"), (["\na"], "Invalid ID"), (["id:true:0"], "Invalid ID"),
+            ([{}], "Invalid ID"), ("123", "list of course IDs"), ([[]], "at least two choices"),
+            ([["x"]], "at least two choices"), ([["x", ["y", "z"]]], "Invalid ID"),
+            (["1", [1, 2]], "only once"), ([["a", "b"], ["c", "a"]], "only once"),
+            ([["a", "a"]], "Duplicate ID"),
         ):
-            with self.assertRaises(ConfigError):
-                self.save(
-                    action="plan",
-                    edits=[
-                        {"label": "A", "profileId": "10", "course_ids": ["first"]},
-                        {"label": "A", "profileId": "11", "course_ids": bad},
-                    ],
-                )
-            self.assertEqual(self.path.read_bytes(), before)
+            with self.subTest(plan=bad):
+                with self.assertRaisesRegex(ConfigError, reason):
+                    edit_both(bad)
+                self.assertEqual(self.path.read_bytes(), before)
+
+        view = edit_both([[1, "2"], "3"])
+        saved = tomllib.loads(self.path.read_text())["USER_CONFIGS"][0]["tables"]
+        for tables in (saved, view["accounts"][0]["tables"]):
+            self.assertEqual([(t["profileId"], t["course_ids"]) for t in tables], [
+                ("10", ["first"]), ("11", [["1", "2"], "3"]),
+            ])
 
     def test_invalid_stored_ids_are_rejected_by_both_interfaces(self):
         for table in (
@@ -193,7 +219,7 @@ class SettingsTests(unittest.TestCase):
         view = self.save(action="remove", label="New")
         self.assertEqual(view["inquiry"], {"account": "", "projectId": "7", "semesterId": "384"})
         before = self.path.read_bytes()
-        with self.assertRaises(ConfigError):
+        with self.assertRaisesRegex(ConfigError, "Account not found"):
             self.save(action="inquiry", account="Missing", semesterId="384")
         self.assertEqual(self.path.read_bytes(), before)
         view = self.save(action="inquiry", account="A", semesterId="384")
@@ -249,25 +275,27 @@ class SettingsTests(unittest.TestCase):
         for address in ("http://example.org", "http://localhost.example", "https://u:p@example.org",
                         "https://host/path", "https://host?x", "https://host#id", "http://[::1]foo", 1):
             write_config(self.path, {"EAMS_ORIGIN": address})
-            with self.subTest(address=address), self.assertRaises(ConfigError):
+            reason = "server address" if isinstance(address, str) else "required fields"
+            with self.subTest(address=address), self.assertRaisesRegex(ConfigError, reason):
                 parse_config(self.path.read_bytes())
 
     def test_reject_malformed_config(self):
-        for data in [
-            {"MAX_ATTEMPTS": 0},
-            {"MAX_ATTEMPTS": -1},
-            {"MAX_ATTEMPTS": True},
-            {"MAX_ATTEMPTS": 1.5},
-            {"MAX_ATTEMPTS": "5"},
-            {"USER_CONFIGS": {}},
-            {"USE_PROXY": "false"},
-            {"EAMS_ORIGIN": "http://127.0.0.1:81234"},
-            {"INQUIRY_USER_DATA": {"cookies": {"JSESSIONID": 123}}},
-            {"INQUIRY": {}, "INQUIRY_USER_DATA": {}},
-            {"INQUIRY_USER_DATA": {"tables": [{"profileId": 10, "course_ids": [7]}]}},
+        for data, error, reason in [
+            *[({"MAX_ATTEMPTS": n}, ConfigError, "MAX_ATTEMPTS") for n in (0, -1, True, 1.5, "5")],
+            ({"USER_CONFIGS": {}}, ConfigError, "USER_CONFIGS"),
+            ({"USE_PROXY": "false"}, ConfigError, "USE_PROXY"),
+            ({"EAMS_ORIGIN": "http://127.0.0.1:81234"}, ConfigError, "server address"),
+            ({"INQUIRY_USER_DATA": {"cookies": {"JSESSIONID": 123}}}, ConfigError, "Cookie values"),
+            ({"INQUIRY": {}, "INQUIRY_USER_DATA": {}}, ValueError, "Cannot combine"),
+            ({"INQUIRY_USER_DATA": {"tables": [{"profileId": 10, "course_ids": [7]}]}},
+             ValueError, "planned courses"),
         ]:
             write_config(self.path, data)
             before = self.path.read_bytes()
-            with self.assertRaises(ConfigError):
-                self.create()
-            self.assertEqual(before, self.path.read_bytes())
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(error, reason):
+                    parse_config(before)
+                with self.assertRaises(ConfigError) as caught:
+                    self.create()
+                self.assertIsInstance(caught.exception.__cause__, error)
+                self.assertEqual(before, self.path.read_bytes())

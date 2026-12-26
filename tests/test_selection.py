@@ -211,7 +211,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 run = Selection({}, [user], endless=True)
                 run.wait = AsyncMock(return_value=True)
                 self.select.reset_mock()
-                self.select.side_effect = [caught.exception, ("selected", "ok")]
+                # Let an extra submission finish so the call list exposes its lesson ID.
+                self.select.side_effect = [caught.exception] + [("selected", "ok")] * 2
                 await run.run(lambda item: None)
                 self.assertEqual(self.select.await_args_list, [call("8", "10"), call("8", "12")])
                 group, other = run.courses
@@ -260,6 +261,18 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(group.previous, [(13, "rejected")])
         self.assertEqual(group.receipts, ["full"] * 6 + ["network"] * 6 + ["rejected", "selected"])
 
+    async def test_terminal_refusals_keep_their_reason_without_a_fallback(self):
+        run = Selection({}, [account()], endless=True)
+        self.select.side_effect = [
+            EamsError("conflict", "conflict"), EamsError("rejected", "restriction"), ("selected", "ok"),
+        ]
+        await run.run(lambda item: None)
+        self.assertEqual(self.select.await_args_list, [call("8", "10"), call("9", "12"), call("8", "11")])
+        self.assertEqual([(c.course_id, c.status, c.attempts, c.receipts) for c in run.courses], [
+            ("10", "conflict", 1, ["conflict"]), ("12", "rejected", 1, ["rejected"]),
+            ("11", "selected", 1, ["selected"]),
+        ])
+
     async def test_technical_failures_never_advance_a_group(self):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"]]}]
@@ -287,6 +300,18 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.activate.assert_not_awaited()
         self.select.assert_not_awaited()
         self.assertEqual([(c.status, c.attempts, c.receipts) for c in run.courses], [("expired", 0, [])] * 3)
+
+    async def test_account_failure_mid_run_preserves_results_and_stops_pending_submissions(self):
+        for code in ("expired", "missing", "proxy", "tls"):
+            with self.subTest(code=code):
+                run = Selection({}, [account()], endless=True)
+                self.select.reset_mock()
+                self.select.side_effect = [("selected", "ok"), EamsError(code, code), ("selected", "unexpected")]
+                await run.run(lambda item: None)
+                self.assertEqual(self.select.await_args_list, [call("8", "10"), call("9", "12")])
+                self.assertEqual([(c.course_id, c.status, c.attempts, c.receipts) for c in run.courses], [
+                    ("10", "selected", 1, ["selected"]), ("12", code, 1, [code]), ("11", code, 0, []),
+                ])
 
     async def test_accounts_without_courses_never_open_a_session(self):
         users = [dict(account("A"), tables=[]), dict(account("B"), tables=[{"profileId": 9}]), account("C")]
@@ -378,7 +403,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.wait.await_args_list, [call(1), call(2), call(0), call(1), call(0), call(0)])
         self.assertEqual([c.status for c in run.courses], ["selected"] * 3)
 
-    async def test_one_accounts_cooldown_does_not_delay_another(self):
+    async def test_rate_limit_only_pauses_its_own_account(self):
         users = [account("A"), account("B")]
         for user in users:
             user["cookies"]["JSESSIONID"] = user["label"]
