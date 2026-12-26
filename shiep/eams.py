@@ -120,94 +120,130 @@ def _lesson_elected(page, course_id):
     raise EamsError("unknown", "Inconsistent lesson update. Check the portal before retrying")
 
 
-def _failure_reason(detail, declined, delay) -> EamsError | None:
-    """Match the cause before the generic failure notice, ignoring surrounding advice."""
-    if re.search(r"当前选课不开放|选课(?:时间)?尚?未开始|不在选课时间|未到选课时间", detail):
-        return EamsError("closed", "Enrollment is closed", delay)
-    if re.search(r"服务暂不可用[（(]503[）)]|^(?:HTTP)?503(?:Service|$)", detail, re.I):
-        return EamsError("unavailable", "Registrar unavailable", delay)
-    # Failure to check a rule says nothing about eligibility.
-    if re.search(r"错误|error|fail|(?:检查|查询|获取|检测).*失败", detail, re.I):
-        return EamsError("error", "Enrollment request failed", delay)
-    if "冲突" in detail:
-        return EamsError("conflict", "Course conflict")
-    if re.search(
-        r"不(?:符合|满足)选课(?:条件|要求)|没有选课资格|不在选课范围|先修课未通过|"
-        r"匹配不到(?:合适的)?授课对象组|只开放给[：:]?班级",
-        detail,
-    ):
-        return EamsError("rejected", "Enrollment declined. Check the course requirements")
-
-    # Keep the limit and its subject together, e.g. "2学分，选课人数已达上限".
-    for clause in re.split(r"[，,。；;：:！!]", detail):
-        full = re.search(r"已经?满(?!足)|满员", clause)
-        limit = re.search(r"上限|限制|限额", clause)
-        if not full and not (limit and (declined or re.search(r"已达|达到|超过|超出", clause))):
-            continue
-        seats = re.search(r"人数|名额|容量", clause)
-        if "学分" in clause and not seats:
-            return EamsError("rejected", "Credit limit exceeded")
-        if full or seats:
-            return EamsError("full", "Course full")
-    return None
+def _contains(text, *phrases):
+    return any(phrase in text for phrase in phrases)
 
 
-def _receipt_text(page):
-    rows = []
+def _receipt_rows(page):
+    """Keep batch notices separate from the title and result of the submitted lesson."""
     for row in re.split(r"</?tr\b[^>]*>", _receipt_html(page), flags=re.I):
         text = unescape(re.sub(r"<[^>]+>", "", row))
         text = re.sub(r"\s+", "", text).rstrip("。.!！")
-        if text:
-            rows.append(text)
-    # A batch capacity notice can precede the specific reason this lesson was refused.
-    if len(rows) == 2 and rows[0].startswith("操作失败") and "选课失败" in rows[1]:
-        notice = _failure_reason(rows[0], True, 0)
-        if notice and notice.code == "full":
-            return rows[1]
-    return "".join(rows)
+        number = re.search(r"\[[\w.-]+\](?=选课成功|选课失败)", text)
+        if number:
+            yield text[:number.start()], text[number.end():]
+        elif text:
+            yield None, text
+
+
+def _inconclusive(text):
+    if _contains(text, "是否", "?", "？", "处理中", "正在排队", "排队中", "退课成功", "退课失败"):
+        return True
+    if "结果" in text.partition("等待")[2] or _contains(text, "成功率", "成功0门", "成功:0门", "成功：0门"):
+        return True
+
+    # Only a negation attached to the claim matters. A full class can still say "未能选上".
+    for phrase in re.split("未能|未|没有|无法|并非|不代表", text)[1:]:
+        if phrase.startswith(("发现", "检测", "查询", "判断", "确认", "成功", "选课成功", "操作成功",
+                              "选过", "达", "超", "满")):
+            return True
+    for prefix in text.split("冲突")[:-1]:
+        prefix = prefix.removesuffix("时间")
+        if prefix.endswith(("上课", "选课", "课程")):
+            prefix = prefix[:-2]
+        if prefix.endswith(("无", "不", "不存在", "没有", "未发生")):
+            return True
+    return False
+
+
+def _confirms_enrollment(text):
+    # Accept a greeting and trailing advice, but not wishes or conditional instructions.
+    if text.startswith(("恭喜", "祝贺", "你", "您")):
+        text = text.removeprefix("恭喜").removeprefix("祝贺").lstrip("你您，,！!")
+        text = text.removeprefix("已经").removeprefix("已")
+    for confirmation in ("选课成功了", "操作成功了", "选课成功", "操作成功", "成功", "success"):
+        if text.lower().startswith(confirmation):
+            rest = text[len(confirmation):]
+            return not rest or rest[0] in "，,。！!；;：:" or rest.startswith(("请", "1门"))
+    return False
+
+
+def _failure_reason(text, declined, delay) -> EamsError | None:
+    """Check all rows for a definitive refusal before treating a seat limit as retryable."""
+    if _contains(text, "当前选课不开放", "选课未开始", "选课尚未开始", "选课时间未开始",
+                 "选课时间尚未开始", "不在选课时间", "未到选课时间"):
+        return EamsError("closed", "Enrollment is closed", delay)
+
+    gateway = text.removeprefix("操作失败").removeprefix("选课失败").lstrip("：:,，").lower()
+    if (gateway in ("503", "http503") or gateway.startswith(("503service", "http503service"))
+            or _contains(text, "服务暂不可用（503）", "服务暂不可用(503)")):
+        return EamsError("unavailable", "Registrar unavailable", delay)
+
+    # Failure to check a rule says nothing about eligibility.
+    clauses = re.split(r"[，,。；;：:！!]", text)
+    if _contains(text.lower(), "错误", "error", "fail") or any(
+        "失败" in clause and _contains(clause, "检查", "查询", "获取", "检测") for clause in clauses
+    ):
+        return EamsError("error", "Enrollment request failed", delay)
+    if "冲突" in text.replace("冲突检查通过", "").replace("冲突检测通过", ""):
+        return EamsError("conflict", "Course conflict")
+    if _contains(
+        text, "不符合选课条件", "不符合选课要求", "不满足选课条件", "不满足选课要求",
+        "没有选课资格", "不在选课范围", "先修课未通过", "匹配不到授课对象组", "匹配不到合适的授课对象组",
+        "只开放给班级", "只开放给：班级", "只开放给:班级",
+    ):
+        return EamsError("rejected", "Enrollment declined. Check the course requirements")
+
+    # Keep a limit with its subject. "2学分，选课人数已达上限" only limits seats.
+    full = False
+    for clause in clauses:
+        filled = _contains(clause.replace("满足", ""), "已满", "已经满", "满员")
+        limit = _contains(clause, "上限", "限制", "限额")
+        reached = declined or _contains(clause, "已达", "达到", "超过", "超出")
+        if not filled and not (limit and reached):
+            continue
+        seats = _contains(clause, "人数", "名额", "容量")
+        if "学分" in clause and not seats:
+            return EamsError("rejected", "Credit limit exceeded")
+        if filled or seats:
+            full = True
+    if full:
+        return EamsError("full", "Course full")
+    return None
 
 
 def selection_receipt(text, delay=0, *, course_id=None):
     """Read the visible outcome and cross-check the optional lesson update."""
     page = text
-    text = _receipt_text(page)
-    # Titles can contain result keywords. The bracketed number separates them from the receipt.
-    header = re.search(r"\[[\w.-]+\](?=选课(?:成功|失败))", text)
-    title = ""
-    if header:
-        title, text = text[:header.start()], text[header.end():]
     unclear = EamsError("unknown", "Result unclear. Check the portal before retrying")
-    if re.search(r"(?:选课|退课|操作)(?:成功|失败)|是否|[?？]", title):
-        raise unclear
-    if re.search(
-        r"是否|[?？]|处理中|等待.*结果|退课(?:成功|失败)|成功(?:[：:]?0门|率)|"
-        r"(?:未能?|无法|没有)(?:发现|检测|查询|判断|确认)|"
-        r"(?:未能?|没有|并非|不代表)(?:(?:选课|操作)?成功|选过|达|超|满)|"
-        r"(?:无|不(?:存在)?|没有|未发生)(?:上课|选课|课程)?(?:时间)?冲突",
-        text,
-    ):
-        raise unclear
+    title = None
+    rows = []
+    for name, row in _receipt_rows(page):
+        if name is not None:
+            if title is not None or _contains(name, "选课成功", "选课失败", "退课成功", "退课失败",
+                                              "操作成功", "操作失败", "是否", "?", "？"):
+                raise unclear
+            title = name
+        rows.append(row)
 
+    text = "，".join(rows)
+    if _inconclusive(text):
+        raise unclear
     elected = _lesson_elected(page, course_id)
-    detail = re.sub(r"^(?:选课|操作)失败[：:,，]?", "", text)
-    declined = detail != text
-    failure = _failure_reason(detail, declined, delay)
-    # Recognize a confirmation with optional advice, not a wish or a conditional.
-    if re.match(
-        r"(?:(?:恭喜|祝贺)[你您]?[，,！!]?)?(?:[你您](?:已经?)?)?"
-        r"(?:(?:选课|操作)成功了?|成功|success)(?=$|[，,。！!；;：:]|请|1门)",
-        text, re.I,
-    ):
+    declined = any(row.startswith(("选课失败", "操作失败")) for row in rows)
+    failure = _failure_reason(text, declined, delay)
+    if any(_confirms_enrollment(row) for row in rows):
         if elected is False or failure or "失败" in text:
             raise unclear
         return "selected", "Enrolled"
     if declined and elected is True:
         raise unclear
 
-    previous = re.search(r"已经?选过了?", detail)
-    if previous and not detail.startswith(("的", "其他课程"), previous.end()):
+    _, previous, subject = text.replace("已经选过", "已选过").partition("已选过")
+    subject = subject.removeprefix("了")
+    if previous and not subject.startswith(("的", "其他课程")):
         # A course title alone cannot identify the section already held.
-        subject = re.split(r"[，,。；;：:！!]", detail[previous.end():], maxsplit=1)[0]
+        subject = re.split(r"[，,。；;：:！!]", subject, maxsplit=1)[0]
         subject = subject.removesuffix("了").strip("《》“”")
         if declined and "该课程的其他教学班" in subject:
             raise EamsError("rejected", "Already enrolled in a different section")
@@ -215,11 +251,11 @@ def selection_receipt(text, delay=0, *, course_id=None):
             # The failed attempt sets elected:false even for a section already held.
             raise EamsError("duplicate", "Already enrolled in this course")
         this_lesson = subject in ("", "该课", "该门课", "该课程", "该门课程", "该教学班")
-        if this_lesson and not header and not failure and elected is not False:
+        if this_lesson and title is None and not failure and elected is not False:
             return "already", "Already enrolled"
         raise unclear
 
-    if elected is True or re.search(r"成功|success", text, re.I):
+    if elected is True or _contains(text.lower(), "成功", "success"):
         raise unclear
     if failure:
         raise failure
