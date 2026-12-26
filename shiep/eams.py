@@ -90,26 +90,26 @@ def _scripts(page):
     return "\n".join(body for tag, body in _HIDDEN_HTML.findall(page) if tag.lower() == "script")
 
 
-def _elected_ids(page):
+def _elected_ids(page) -> set[str] | None:
     """Read the enrollment snapshot on a table page without running its scripts."""
     scripts = _scripts(page)
-    if not re.search(r"\bvar\s+electedIds\s*=\s*\{\s*\}", scripts):
-        return set()
-    ids = re.findall(r"""\belectedIds\s*\[\s*["']l([\w.-]+)["']\s*\]\s*=\s*true\b""", scripts)
+    if len(re.findall(r"\bvar\s+electedIds\s*=\s*\{\s*\}", scripts)) != 1:
+        return None
+    ids = re.findall(r"""\belectedIds\s*\[\s*(["'])l([\w.-]+)\1\s*\]\s*=\s*true\s*(?=;|$)""", scripts, re.M)
     # An incomplete snapshot cannot establish that a particular lesson is absent.
     if len(ids) != len(re.findall(r"\belectedIds\s*\[", scripts)):
-        return set()
-    return set(ids)
+        return None
+    return {lesson for _, lesson in ids}
 
 
 def _lesson_elected(page, course_id):
     """Distinguish an absent lesson update from an unreadable or contradictory one."""
-    parts = re.split(r"window\.electCourseTable\.lessons\s*\(", _scripts(page))
+    parts = re.split(r"window\s*\.\s*electCourseTable\s*\.\s*lessons\s*\(", _scripts(page))
     if len(parts) == 1:
         return None
     update = re.match(
         r"""\s*\{\s*(?:id|"id"|'id')\s*:\s*(['"]?)([\w.-]+)\1\s*\}\s*\)"""
-        r"\s*\.update\s*\(\s*\{([^{}]*)\}\s*\)",
+        r"\s*\.\s*update\s*\(\s*\{([^{}]*)\}\s*\)",
         parts[1],
     )
     if len(parts) == 2 and update:
@@ -330,8 +330,9 @@ class Registrar:
             if exc.code != "duplicate":
                 raise
             return await self._resolve_duplicate(profile, course_id)
-        if profile in self._elected:
-            self._elected[profile].add(str(course_id))
+        held = self._elected.get(profile)
+        if held is not None:
+            held.add(str(course_id))
         return result
 
     async def _resolve_duplicate(self, profile, course_id):

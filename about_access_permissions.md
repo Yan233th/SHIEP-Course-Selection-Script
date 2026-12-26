@@ -19,9 +19,11 @@ Opening the entry and each table prepares the server-side session even before en
 
 EAMS displays a confirmation such as `信号与系统[EE321.01]选课成功`. The brackets contain the course number. When the response also updates the enrollment table, the client checks that the update names the submitted lesson ID and sets `elected` to `true`. It never executes the script. A withdrawal, a different lesson ID or a conflicting update cannot confirm enrollment.
 
-For `信号与系统[EE321.02]选课失败:你已经选过信号与系统`, the title identifies the course but leaves the section unclear. If the update for the requested lesson sets `elected` to `false`, the client reports enrollment in another section and moves to the next choice, if any. Missing or inconsistent evidence leaves this result unconfirmed.
+For `信号与系统[EE321.02]选课失败:你已经选过信号与系统`, EAMS sets `elected` to `false` for the failed attempt even when the student already holds that section. The client checks the requested lesson ID against the account's `electedIds` from that table's activation page. A match completes the group as already enrolled. If the table lists other enrollments and omits this lesson, the duplicate refers to a different section and the next choice can proceed.
 
-The client separates the course title from the result and looks for keywords in the visible message. Extra instructions such as `请查看课表` can follow a confirmation. A failed check takes priority over the rule it mentions, so `检查课程冲突时发生错误` retries the request. A confirmed conflict advances to the next choice. The subject of a limit matters too. In `2学分，选课人数已达上限` the class is full, while `已达到选课学分上限` rules out the choice.
+The client separates the course title and the list of conflicting courses from the result. A confirmation can include further instructions such as `请查看课表`. Wishes and conditional instructions alone cannot confirm enrollment. A failed check takes priority over the rule it mentions, so `检查课程冲突时发生错误` retries the request.
+
+A percentage cap on its own means the class is full. When a second row reports a conflict or restricts the lesson to a particular class or group, that specific refusal takes priority and the next choice can proceed. An enrollment cap and a credit limit also have different effects. In `2学分，选课人数已达上限` the class is full, while `已达到选课学分上限` rules out the choice.
 
 Questions, negated conflicts and mixed success and failure messages leave the group unconfirmed. The absence of an error never proves enrollment. A 503 error page served with HTTP 200 counts as a request error and respects `Retry-After`.
 
@@ -46,7 +48,7 @@ Entry and activation retry temporary connection, server and rate-limit errors in
 
 SOCKS5 replies reporting an unreachable network or host, a refused connection or an expired TTL count as network errors. HTTP `CONNECT` replies 502, 503 and 504 follow the same retry rules. Proxy authentication and policy denials stop the account even with **Keep trying**.
 
-A timeout can occur after the registrar has accepted a request. Retrying may then return “already enrolled”. If a later reply instead triggers a fallback, both courses could be enrolled. Check the portal after an interrupted or uncertain run.
+A connection loss or a server error can hide a successful enrollment. This invalidates the table's saved list of enrolled lessons. If a subsequent submission reports a duplicate by course title, the client reads that table again once before deciding whether to advance. The extra read never counts as an enrollment attempt. If the list is missing, unreadable or empty, the group stays unconfirmed. Check the portal after an interrupted or uncertain run.
 
 ## Web lifecycle
 
