@@ -13,7 +13,8 @@ from shiep.eams import EamsError, Registrar, check_response
 from shiep.selection import Selection
 from shiep.webui.app import make_app
 from shiep.webui.runs import LOG_LIMIT
-from simulator.server import ACCOUNTS, COOKIES, TERM, make_target, sample_config
+from simulator.server import ACCOUNTS, BASE, COOKIES, TERM, make_target, sample_config
+from tests.receipts import CLASS_ONLY, CONFLICT, DECLINED, ENROLLED, NO_GROUP, PERCENT_LIMIT, batch_receipt
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -21,6 +22,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "config.toml"
         self.random = self.enterContext(patch("simulator.server.random", return_value=0.5))
         self.submissions = {}
+        self.intercept = None
 
         @web.middleware
         async def record(request, handler):
@@ -28,6 +30,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 form = await request.post()
                 session = request.cookies.get("JSESSIONID")
                 self.submissions.setdefault(session, []).append((request.query.get("profileId"), form.get("operator0")))
+            if self.intercept:
+                return await self.intercept(request, handler)
             return await handler(request)
 
         app = make_target()
@@ -342,22 +346,172 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(counts["g1"]["enrolled"], 34)
         self.assertEqual(counts["g2"]["enrolled"], 23)
 
+    async def test_first_confirmation_after_opening_completes_the_group(self):
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "major", "course_ids": [["910001", "m1"]]},
+        ])
+        await self.post("config", action="enrollment", maxAttempts=1)
+        before = await self.post("check")
+        closed = 3
+
+        async def opening(request, handler):
+            nonlocal closed
+            if request.method == "POST" and (await request.post())["operator0"] == "910001:true:0":
+                if closed:
+                    closed -= 1
+                    return web.Response(text="<table><tr><td>操作失败:当前选课不开放</td></tr></table>",
+                                        content_type="text/html")
+                response = await handler(request)
+                response.text = batch_receipt("选课成功", ENROLLED, course="信号与系统[EE321.01]")
+                return response
+            return await handler(request)
+
+        self.intercept = opening
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            group, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual((group["id"], group["status"], group["attempts"]), ("910001", "selected", 4))
+        self.assertEqual(group["receipts"], ["closed", "closed", "closed", "selected"])
+        self.assertEqual(group["previous"], [])
+        self.assertEqual(self.submissions, {COOKIES["JSESSIONID"]: [("major", "910001:true:0")] * 4})
+        self.assertEqual(await self.post("check"), {**before, "910001": {"enrolled": 1, "limit": 60}})
+
+    async def test_compound_refusals_advance_the_saved_plan_through_the_web_api(self):
+        label = "林同学"
+        refusals = {
+            "910001:true:0": (910001, "信号与系统[EE321.01]", CONFLICT),
+            "m2:true:0": ("m2", "可再生能源并网技术[EE312.01]", NO_GROUP),
+            "m3:true:0": ("m3", "电力电子技术[EE305.01]", CLASS_ONLY),
+        }
+        trace = []
+
+        async def replay(request, handler):
+            trace.append((request.method, request.path, dict(request.query)))
+            if request.method == "POST":
+                operator = (await request.post()).get("operator0")
+                if operator in refusals:
+                    lesson, course, reason = refusals[operator]
+                    page = batch_receipt(reason, DECLINED, lesson_id=lesson, course=course, operation=PERCENT_LIMIT)
+                    return web.Response(text=page, content_type="text/html")
+            return await handler(request)
+
+        self.intercept = replay
+        tables = await self.post("tables", previous=label)
+        self.assertEqual([row["profileId"] for row in tables], ["general", "major"])
+        catalog = await self.post("catalog", label=label, profileId="major")
+        self.assertEqual(catalog["warnings"], [])
+        plan = ["910001", "m2", "m3", "m1"]
+        await self.post("config", action="plan", edits=[
+            {"label": label, "profileId": "major", "course_ids": [plan]},
+        ])
+        await self.post("config", action="enrollment", maxAttempts=2)
+        job = await self.post("runs", status=201, labels=[label])
+        async with self.client.get("/api/events") as events:
+            run = (await self.event(events, "finished"))["run"]
+        self.assertEqual(run["id"], job["id"])
+        group, = run["courses"]
+        self.assertEqual(group["receipts"], ["conflict", "rejected", "rejected", "selected"])
+        self.assertEqual(group["previous"], [[1, "conflict"], [2, "rejected"], [3, "rejected"]])
+        self.assertEqual((group["id"], group["status"], group["attempts"]), ("m1", "selected", 4))
+        self.assertEqual([choice["no"] for choice in group["choices"]],
+                         ["EE321.01", "EE312.01", "EE305.01", "EE301.01"])
+        self.assertEqual(self.submissions, {
+            COOKIES["JSESSIONID"]: [("major", f"{cid}:true:0") for cid in plan],
+        })
+        entry = ("GET", BASE + ".action", {})
+        activate = ("GET", BASE + "!defaultPage.action", {"electionProfile.id": "major"})
+        self.assertEqual(trace, [
+            entry, ("GET", BASE + "!innerIndex.action", {"projectId": "1"}),
+            entry, activate, ("GET", BASE + "!data.action", {"profileId": "major"}),
+            ("GET", BASE + "!queryStdCount.action", TERM),
+            entry, activate,
+        ] + [("POST", BASE + "!batchOperator.action", {"profileId": "major"})] * 4)
+        self.assertEqual(await self.post("check"), {**catalog["counts"], "m1": {"enrolled": 56, "limit": 60}})
+
+    async def test_connection_loss_before_and_after_the_registrar_takes_a_seat(self):
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "general", "course_ids": [["g1", "g2"], ["g5", "g6"]]},
+        ])
+        before = await self.post("check")
+        disconnect = {"g1:true:0", "g5:true:0"}
+
+        async def interrupt(request, handler):
+            if request.method == "POST":
+                operator = (await request.post())["operator0"]
+                if operator in disconnect:
+                    disconnect.remove(operator)
+                    if operator == "g5:true:0":
+                        await handler(request)
+                    request.transport.close()
+                    return web.Response()
+            return await handler(request)
+
+        self.intercept = interrupt
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            run = (await self.event(events, "finished"))["run"]
+        self.assertEqual(self.submissions, {COOKIES["JSESSIONID"]: [
+            ("general", "g1:true:0"), ("general", "g5:true:0"),
+            ("general", "g1:true:0"), ("general", "g5:true:0"),
+        ]})
+        self.assertEqual([
+            (c["id"], c["attempts"], c["status"], c["receipts"], c["previous"]) for c in run["courses"]
+        ], [
+            ("g1", 2, "selected", ["network", "selected"], []),
+            ("g5", 2, "already", ["network", "already"], []),
+        ])
+        self.assertEqual(await self.post("check"), {
+            **before, "g1": {"enrolled": 35, "limit": 40}, "g5": {"enrolled": 25, "limit": 36},
+        })
+
+    async def test_lost_confirmation_then_named_duplicate_does_not_take_a_second_seat(self):
+        await self.post("config", action="plan", edits=[
+            {"label": "林同学", "profileId": "major", "course_ids": [["910001", "m1"]]},
+        ])
+        before = await self.post("check")
+        held = False
+
+        async def lose_confirmation(request, handler):
+            nonlocal held
+            response = await handler(request)
+            if request.path == BASE + "!defaultPage.action":
+                # Only a fresh table reflects the enrollment after the dropped response.
+                elected = 'electedIds["l910001"] = true;' if held else ""
+                response.text += f"<script>var electedIds = {{}}; {elected}</script>"
+            if request.method == "POST" and (await request.post())["operator0"] == "910001:true:0":
+                if not held:
+                    held = True
+                    request.transport.close()
+                else:
+                    response.text = batch_receipt("选课失败:你已经选过信号与系统", DECLINED,
+                                                  course="信号与系统[EE321.01]")
+            return response
+
+        self.intercept = lose_confirmation
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            group, = (await self.event(events, "finished"))["run"]["courses"]
+        self.assertEqual(await self.post("check"), {**before, "910001": {"enrolled": 1, "limit": 60}})
+        self.assertEqual(self.submissions, {COOKIES["JSESSIONID"]: [("major", "910001:true:0")] * 2})
+        self.assertEqual((group["id"], group["status"], group["attempts"]), ("910001", "already", 2))
+        self.assertEqual(group["receipts"], ["network", "already"])
+        self.assertEqual(group["previous"], [])
+
     async def test_unconfirmed_reply_after_enrollment_never_submits_an_alternative(self):
         await self.post("config", action="plan", edits=[
             {"label": "林同学", "profileId": "general", "course_ids": [["g1", "g2"], "g5"]}
         ])
-        request = Registrar.request
 
-        async def ambiguous(client, suffix, **options):
-            response = await request(client, suffix, **options)
-            if suffix == "!batchOperator.action" and options["data"]["operator0"] == "g1:true:0":
-                return "未发现时间冲突", 0
+        async def ambiguous(request, handler):
+            response = await handler(request)
+            if request.method == "POST" and (await request.post())["operator0"] == "g1:true:0":
+                response.text = "未发现时间冲突"
             return response
 
-        with patch.object(Registrar, "request", ambiguous):
-            await self.post("runs", status=201, labels=["林同学"])
-            async with self.client.get("/api/events") as events:
-                group, other = (await self.event(events, "finished"))["run"]["courses"]
+        self.intercept = ambiguous
+        await self.post("runs", status=201, labels=["林同学"])
+        async with self.client.get("/api/events") as events:
+            group, other = (await self.event(events, "finished"))["run"]["courses"]
         self.assertEqual((group["id"], group["status"], group["attempts"]), ("g1", "unknown", 1))
         self.assertEqual(group["receipts"], ["unknown"])
         self.assertEqual(group["previous"], [])

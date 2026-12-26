@@ -149,6 +149,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"], "12"]}]
         for text in (
+            "祝您选课成功！",
+            "如选课成功，请核对课表",
+            "请在选课成功后查看课表",
+            "请以选课成功的提示为准",
             "达到上限",
             "选课成功，学分已达上限",
             "课程设计[1234567.01]选课成功，另一个教学班选课失败",

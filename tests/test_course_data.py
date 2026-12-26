@@ -15,44 +15,7 @@ from shiep.course_data import (
 )
 from shiep.eams import EamsError, Registrar, check_response, retry_after
 from shiep.selection import Selection
-
-
-DECLINED = "preElect: false, defaultElected: false, elected: false"
-DUPLICATE = "选课失败:你已经选过测试课程甲(1)"
-CONFLICT = "选课失败:与以下课程冲突 :<dd>测试课程乙[0000002.01]</dd>"
-PERCENT_LIMIT = "操作失败:目前人数已经达到本次选课的百分比上限"
-NO_GROUP = "选课失败:匹配不到合适的授课对象组"
-CLASS_ONLY = "选课失败:只开放给:班级:测试甲班 测试乙班的学生"
-
-
-def batch_receipt(message, update, *, lesson_id=910001, operation=None):
-    """Synthetic EAMS markup with fictional course data, independent of the simulator."""
-    notice = ""
-    if operation:
-        notice = f"""
-          <tr>
-            <td><div style="color:red">{operation}</br></div></td>
-            <script type="text/javascript">if (window.electCourseTable) {{}}</script>
-          </tr>"""
-    failed = message.startswith("选课失败")
-    color = "red" if failed else "green"
-    counts = "" if failed else 'jQuery("#elected-910002").html("2");'
-    return f"""
-        <table>
-          {notice}
-          <tr>
-            <td><div style="color:{color}">测试课程甲(1)[0000001.01]{message}</br></div></td>
-            <script type="text/javascript">
-              if (window.electCourseTable) {{
-                window.electCourseTable.lessons({{id: {lesson_id}}})
-                    .update({{ {update} }});
-                {counts}
-              }}
-            </script>
-          </tr>
-          <tr><td id="notice"></td></tr>
-        </table>
-    """
+from tests.receipts import CLASS_ONLY, CONFLICT, DECLINED, DUPLICATE, ENROLLED, NO_GROUP, PERCENT_LIMIT, batch_receipt
 
 
 class CourseDataTests(unittest.TestCase):
@@ -147,9 +110,8 @@ class CourseDataTests(unittest.TestCase):
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
     async def test_enrollment_receipt_identifies_the_submitted_lesson(self):
-        enrolled = "virtualCost: 0, preElect: false, defaultElected: true, elected: true"
         withdrawn = "virtualCost: null, preElect: false, defaultElected: false, elected: false"
-        receipt = batch_receipt("选课成功", enrolled)
+        receipt = batch_receipt("选课成功", ENROLLED)
         dropped = batch_receipt("退课成功", withdrawn)
 
         registrar = Registrar({"EAMS_ORIGIN": "https://registrar.invalid"}, {})
@@ -169,23 +131,42 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
 
         response.text.return_value = f"<!--{dropped}-->{receipt}"
         self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
-        response.text.return_value = batch_receipt("选课成功，请查看课表", enrolled)
+        response.text.return_value = batch_receipt("选课成功，请查看课表", ENROLLED)
         self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
         for page in (
             dropped,
-            batch_receipt("选课成功", enrolled, lesson_id=910002),
+            batch_receipt("选课成功", ENROLLED, lesson_id=910002),
             batch_receipt("选课成功，请查看课表", withdrawn),
-            batch_receipt("选课失败:名额已满，请稍后再试", enrolled),
+            batch_receipt("选课失败:名额已满，请稍后再试", ENROLLED),
             batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
             batch_receipt("选课成功", "defaultElected: true"),
             batch_receipt("选课成功", "elected: true, elected: false"),
-            receipt + batch_receipt("选课成功", enrolled, lesson_id=910002),
-            batch_receipt("退课成功", enrolled),
-            batch_receipt("未选课成功", enrolled),
-            batch_receipt("选课成功，学分已达上限", enrolled),
+            receipt + batch_receipt("选课成功", ENROLLED, lesson_id=910002),
+            batch_receipt("退课成功", ENROLLED),
+            batch_receipt("未选课成功", ENROLLED),
+            batch_receipt("选课成功，学分已达上限", ENROLLED),
         ):
             with self.subTest(page=page):
                 response.text.return_value = page
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                self.assertEqual(caught.exception.code, "unknown")
+                self.assertFalse(caught.exception.transient)
+
+    async def test_quoted_javascript_keys_cannot_hide_a_contradictory_update(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock()
+
+        def reply(lesson, elected):
+            return f"""测试课程甲[0000001.01]选课成功
+                <script>window.electCourseTable.lessons({{"id": {lesson}}})
+                    .update({{"elected": {elected}}});</script>"""
+
+        registrar.request.return_value = reply(910001, "true"), 0
+        self.assertEqual((await registrar.select("8", "910001"))[0], "selected")
+        for lesson, elected in ((910002, "true"), (910001, "false")):
+            with self.subTest(lesson=lesson, elected=elected):
+                registrar.request.return_value = reply(lesson, elected), 0
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
@@ -273,6 +254,18 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(EamsError) as caught:
             await registrar.select("8", "910001")
         self.assertEqual(caught.exception.code, "full")
+
+    async def test_conflicting_course_titles_are_not_outcomes(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock()
+        for title in ("成功心理学", "错误分析", "冲突管理"):
+            with self.subTest(title=title):
+                message = f"选课失败:与以下课程冲突 :<dd>{title}[0000002.01]</dd>"
+                registrar.request.return_value = batch_receipt(message, DECLINED), 0
+                with self.assertRaises(EamsError) as caught:
+                    await registrar.select("8", "910001")
+                self.assertEqual(caught.exception.code, "conflict")
+                self.assertFalse(caught.exception.transient)
 
     async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
         registrar = Registrar({}, {})
