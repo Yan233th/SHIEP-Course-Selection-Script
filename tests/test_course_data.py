@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
+from urllib.parse import parse_qs
 
 from aiohttp_socks import ProxyError, ProxyTimeoutError
 
@@ -13,9 +14,11 @@ from shiep.course_data import (
     profile_ids,
     seat_counts,
 )
-from shiep.eams import EamsError, Registrar, check_response, retry_after
+from shiep.eams import EamsError, Registrar, check_response, retry_after, selection_receipt
 from shiep.selection import Selection
-from tests.receipts import CLASS_ONLY, CONFLICT, DECLINED, DUPLICATE, ENROLLED, NO_GROUP, PERCENT_LIMIT, batch_receipt
+from tests.receipts import (
+    CLASS_ONLY, CONFLICT, DECLINED, DUPLICATE, ENROLLED, NO_GROUP, PERCENT_LIMIT, WITHDRAWN, batch_receipt,
+)
 
 
 class CourseDataTests(unittest.TestCase):
@@ -109,16 +112,43 @@ class CourseDataTests(unittest.TestCase):
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
+    def test_browser_receipts_for_enrollment_and_withdrawal(self):
+        # Read browser forms as data only. A successful withdrawal must never confirm enrollment.
+        for groups, counters, course in (
+            (17, 71, "测试课程甲A[0000001.01]"),
+            (17, 71, "测试课程甲(3)[0000001.02]"),
+            (19, 79, "测试课程乙[0000002.01]"),
+            (19, 79, "测试课程乙(1)[0000002.02]"),
+        ):
+            for form, message, flags in (
+                ("optype=true&operator0=910001%3Atrue%3A0", "选课成功", ENROLLED),
+                ("optype=false&operator0=910001%3Afalse", "退课成功", WITHDRAWN),
+            ):
+                with self.subTest(groups=groups, course=course, message=message):
+                    fields = parse_qs(form)
+                    lesson = fields["operator0"][0].split(":")[0]
+                    page = batch_receipt(message, flags, course=course, groups=groups)
+                    self.assertEqual(page.count('-elected").html("0");'), counters)
+                    self.assertIn(f'{course}{message}</br>', page)
+                    self.assertIn(f'lessons({{id:{lesson}}})', page)
+                    check_response(200, page, 0, submitting=True)
+                    if fields["optype"] == ["true"]:
+                        self.assertEqual(selection_receipt(page, course_id=lesson), ("selected", "Enrolled"))
+                    else:
+                        with self.assertRaises(EamsError) as caught:
+                            selection_receipt(page, course_id=lesson)
+                        self.assertEqual(caught.exception.code, "unknown")
+                        self.assertFalse(caught.exception.transient)
+
     async def test_enrollment_receipt_identifies_the_submitted_lesson(self):
-        withdrawn = "virtualCost: null, preElect: false, defaultElected: false, elected: false"
         receipt = batch_receipt("选课成功", ENROLLED)
-        dropped = batch_receipt("退课成功", withdrawn)
+        dropped = batch_receipt("退课成功", WITHDRAWN)
 
         registrar = Registrar({"EAMS_ORIGIN": "https://registrar.invalid"}, {})
         registrar.session = MagicMock()
         response = registrar.session.request.return_value.__aenter__.return_value
         response.status = 200
-        response.headers = {"Content-Type": "text/html; charset=utf-8"}
+        response.headers = {"Content-Type": "text/html;charset=UTF-8"}
         response.text.return_value = receipt
         self.assertEqual(await registrar.select("8", "910001"), ("selected", "Enrolled"))
         registrar.session.request.assert_called_once()
@@ -136,7 +166,7 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         for page in (
             dropped,
             batch_receipt("选课成功", ENROLLED, lesson_id=910002),
-            batch_receipt("选课成功，请查看课表", withdrawn),
+            batch_receipt("选课成功，请查看课表", WITHDRAWN),
             batch_receipt("选课失败:名额已满，请稍后再试", ENROLLED),
             batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
             batch_receipt("选课成功", "defaultElected: true"),
