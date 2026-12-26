@@ -27,7 +27,9 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("shiep.selection.ACCOUNT_GAP", 0))
 
     def test_interleave_and_priority(self):
-        self.assertEqual([c.course_id for c in interleave(account())], ["10", "12", "11"])
+        self.assertEqual([(c.profile, c.choices) for c in interleave(account())], [
+            ("8", ("10",)), ("9", ("12",)), ("8", ("11",)),
+        ])
         item = Course("test", "a", ("5",))
         queue = [item] + [Course("test", "a", (str(i),)) for i in range(5)]
         for pos in (1, 1, 1, 2, 2, 2, 3):
@@ -68,8 +70,9 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(text=text):
                 check_response(200, text, 0, submitting=False)
                 with self.assertRaises(EamsError) as caught:
-                    selection_receipt(text)
+                    selection_receipt(text, delay=15)
                 self.assertEqual(caught.exception.code, "closed")
+                self.assertEqual(caught.exception.retry_after, 15)
 
     def test_other_enrollments_do_not_override_rejections(self):
         for text, code in (
@@ -121,7 +124,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("选课失败：教学班人数上限", "full"),
             ("2学分，选课人数已达到上限", "full"),
             ("超过容量上限", "full"),
-            ("达到上限", "unknown"),
+            ("检查课程冲突时发生错误", "error"),
+            ("获取学分限制失败", "error"),
         ):
             with self.subTest(text=text):
                 with self.assertRaises(EamsError) as caught:
@@ -141,56 +145,49 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(caught.exception.code, "unavailable")
                 self.assertEqual(caught.exception.retry_after, 12)
 
-    def test_ambiguous_replies_cannot_trigger_a_second_enrollment(self):
-        for text, code in (
-            ("选课成功，学分已达上限", "unknown"),
-            ("课程设计[1234567.01]选课成功，另一个教学班选课失败", "unknown"),
-            ("课程设计[1234567.01]选课失败:没有发现时间冲突", "unknown"),
-            ("未检测到与现有课程的时间冲突", "unknown"),
-            ("无上课时间冲突", "unknown"),
-            ("无法判断时间冲突", "unknown"),
-            ("无法确认选课成功", "unknown"),
-            ("选课成功率为0", "unknown"),
-            ("学分已达到要求", "unknown"),
-            ("选课人数已达到开班要求", "unknown"),
-            ("本次选课未成功，请重试", "unknown"),
-            ("该教学班当前尚未满员", "unknown"),
-            ("尚未达到该课程的选课人数上限", "unknown"),
-            ("与已选课程不存在时间冲突", "unknown"),
-            ("选课成功！本教学班人数已满", "unknown"),
-            ("选课成功！下一轮选课尚未开始", "unknown"),
-            ("请确认是否不在选课时间", "unknown"),
-            ("请确认是否与其他课程冲突", "unknown"),
-            ("未能查询人数上限", "unknown"),
-            ("无法判断名额是否已满", "unknown"),
-            ("没有冲突", "unknown"),
-            ("学分满足要求", "unknown"),
-            ("已满足选课条件", "unknown"),
-            ("您已满足该课程的先修要求", "unknown"),
-            ("未发现时间冲突", "unknown"),
-            ("未发现选课时间冲突", "unknown"),
-            ("是否已达到选课学分上限？", "unknown"),
-            ("选课人数未达到上限", "unknown"),
-            ("操作成功，但选课人数达到上限", "unknown"),
-            ("课程号503", "unknown"),
-            ("503 Service Unavailable，选课成功", "unknown"),
-            ("与其他课程无时间冲突", "unknown"),
-            ("选课结果处理中，请留意时间冲突提示", "unknown"),
-            ("该课程您已经选过，当前名额已满", "unknown"),
-            ("已选过该课程，学分超过上限", "unknown"),
-            ("名额已满，请等待最终选课结果", "unknown"),
-            ("<p>已选过该教学班</p><p>人数已满</p>", "unknown"),
-            ("已满足选课学分上限要求", "unknown"),
-            ("检查课程冲突时发生错误", "error"),
-            ("获取学分限制失败", "error"),
-        ):
-            with self.subTest(text=text):
-                with self.assertRaises(EamsError) as caught:
-                    selection_receipt(text)
-                self.assertEqual(caught.exception.code, code)
-
-    def test_never_assume_success(self):
+    async def test_inconclusive_replies_stop_only_the_affected_group(self):
+        user = account()
+        user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"], "12"]}]
         for text in (
+            "达到上限",
+            "选课成功，学分已达上限",
+            "课程设计[1234567.01]选课成功，另一个教学班选课失败",
+            "课程设计[1234567.01]选课失败:没有发现时间冲突",
+            "未检测到与现有课程的时间冲突",
+            "无上课时间冲突",
+            "无法判断时间冲突",
+            "无法确认选课成功",
+            "选课成功率为0",
+            "学分已达到要求",
+            "选课人数已达到开班要求",
+            "本次选课未成功，请重试",
+            "该教学班当前尚未满员",
+            "尚未达到该课程的选课人数上限",
+            "与已选课程不存在时间冲突",
+            "选课成功！本教学班人数已满",
+            "选课成功！下一轮选课尚未开始",
+            "请确认是否不在选课时间",
+            "请确认是否与其他课程冲突",
+            "未能查询人数上限",
+            "无法判断名额是否已满",
+            "没有冲突",
+            "学分满足要求",
+            "已满足选课条件",
+            "您已满足该课程的先修要求",
+            "未发现时间冲突",
+            "未发现选课时间冲突",
+            "是否已达到选课学分上限？",
+            "选课人数未达到上限",
+            "操作成功，但选课人数达到上限",
+            "课程号503",
+            "503 Service Unavailable，选课成功",
+            "与其他课程无时间冲突",
+            "选课结果处理中，请留意时间冲突提示",
+            "该课程您已经选过，当前名额已满",
+            "已选过该课程，学分超过上限",
+            "名额已满，请等待最终选课结果",
+            "<p>已选过该教学班</p><p>人数已满</p>",
+            "已满足选课学分上限要求",
             "",
             "<html><script>选课成功</script></html>",
             "未获取到结果",
@@ -208,13 +205,25 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(text=text):
                 with self.assertRaises(EamsError) as caught:
-                    selection_receipt(text)
+                    selection_receipt(text, course_id="10")
                 self.assertEqual(caught.exception.code, "unknown")
+                self.assertFalse(caught.exception.transient)
+                run = Selection({}, [user], endless=True)
+                run.wait = AsyncMock(return_value=True)
+                self.select.reset_mock()
+                self.select.side_effect = [caught.exception, ("selected", "ok")]
+                await run.run(lambda item: None)
+                self.assertEqual(self.select.await_args_list, [call("8", "10"), call("8", "12")])
+                group, other = run.courses
+                self.assertEqual((group.course_id, group.status, group.attempts), ("10", "unknown", 1))
+                self.assertEqual(group.receipts, ["unknown"])
+                self.assertEqual(group.previous, [])
+                self.assertEqual((other.status, other.receipts), ("selected", ["selected"]))
 
     def test_course_list_must_not_be_split_into_characters(self):
         user = account()
         user["tables"][0]["course_ids"] = "123"
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "course_ids"):
             interleave(user)
 
     async def test_fallback_is_one_position_in_the_interleaved_queue(self):
@@ -226,10 +235,12 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             ("already", "already"), ("selected", "ok"), ("selected", "ok"),
         ]
         await run.run(lambda item: None)
-        self.assertEqual([call.args[1] for call in self.select.await_args_list], ["10", "13", "14", "12", "11"])
-        self.assertEqual(len(run.courses), 3)
-        group = run.courses[0]
-        self.assertEqual((group.course_id, group.status), ("14", "already"))
+        self.assertEqual(self.select.await_args_list, [
+            call("8", "10"), call("8", "13"), call("8", "14"), call("9", "12"), call("8", "11"),
+        ])
+        group, second, third = run.courses
+        self.assertEqual((group.course_id, group.status, group.attempts), ("14", "already", 3))
+        self.assertEqual([second.receipts, third.receipts], [["selected"], ["selected"]])
         self.assertEqual(group.receipts, ["full", "conflict", "already"])
         self.assertEqual(group.previous, [(1, "full"), (2, "conflict")])
 
@@ -243,30 +254,39 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             + [EamsError("rejected", "credit limit"), ("selected", "ok")]
         )
         await run.run(lambda item: None)
-        self.assertEqual([c.args[1] for c in self.select.await_args_list], ["10"] * 13 + ["11"])
-        self.assertEqual(run.courses[0].previous, [(13, "rejected")])
-        self.assertEqual(run.courses[0].status, "selected")
+        self.assertEqual(self.select.await_args_list, [call("8", "10")] * 13 + [call("8", "11")])
+        group, = run.courses
+        self.assertEqual((group.course_id, group.status, group.attempts), ("11", "selected", 14))
+        self.assertEqual(group.previous, [(13, "rejected")])
+        self.assertEqual(group.receipts, ["full"] * 6 + ["network"] * 6 + ["rejected", "selected"])
 
     async def test_technical_failures_never_advance_a_group(self):
         user = account()
         user["tables"] = [{"profileId": "8", "course_ids": [["10", "11"]]}]
-        for code in ("error", "network", "unavailable", "limited", "unknown", "expired", "proxy", "tls"):
+        for code, attempts in (
+            ("error", 10), ("network", 10), ("unavailable", 10), ("limited", 10),
+            ("unknown", 1), ("expired", 1), ("proxy", 1), ("tls", 1), ("missing", 1),
+        ):
             with self.subTest(code=code):
                 run = Selection({}, [user])
                 run.wait = AsyncMock(return_value=True)
                 self.select.reset_mock()
-                self.select.side_effect = EamsError(code, code)
+                self.select.side_effect = [EamsError(code, code)] * attempts + [("selected", "unexpected")]
                 await run.run(lambda item: None)
-                self.assertEqual({call.args[1] for call in self.select.await_args_list}, {"10"})
-                self.assertEqual(self.select.await_count, 1 if code in {"unknown", "expired", "proxy", "tls"} else 10)
-                self.assertEqual(run.courses[0].status, code)
+                self.assertEqual(self.select.await_args_list, [call("8", "10")] * attempts)
+                group, = run.courses
+                self.assertEqual((group.course_id, group.status, group.attempts), ("10", code, attempts))
+                self.assertEqual(group.receipts, [code] * attempts)
+                self.assertEqual(group.previous, [])
 
     async def test_auth_failure_skips_pending(self):
         run = Selection({}, [account()], endless=True)
         self.enter.side_effect = EamsError("expired", "expired")
         await run.run(lambda item: None)
+        self.enter.assert_awaited_once_with()
+        self.activate.assert_not_awaited()
         self.select.assert_not_awaited()
-        self.assertEqual([c.status for c in run.courses], ["expired"] * 3)
+        self.assertEqual([(c.status, c.attempts, c.receipts) for c in run.courses], [("expired", 0, [])] * 3)
 
     async def test_accounts_without_courses_never_open_a_session(self):
         users = [dict(account("A"), tables=[]), dict(account("B"), tables=[{"profileId": 9}]), account("C")]
@@ -274,6 +294,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         await run.run(lambda item: None)
         self.enter.assert_awaited_once()
         self.assertEqual([c.label for c in run.courses], ["C"] * 3)
+        self.assertEqual(self.activate.await_args_list, [call("8"), call("9")])
+        self.assertEqual(self.select.await_args_list, [call("8", "10"), call("9", "12"), call("8", "11")])
 
     async def test_activate_all_nonempty_tables_before_submitting(self):
         user = account()
@@ -322,6 +344,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.select.assert_awaited_once_with("8", "10")
         self.assertEqual([c.status for c in run.courses], ["stopped"] * 3)
+        self.assertEqual([(c.attempts, c.receipts) for c in run.courses], [(1, ["closed"]), (0, []), (0, [])])
 
     async def test_table_failure_is_isolated_from_other_tables_and_lesson_attempts(self):
         run = Selection({"MAX_ATTEMPTS": 2}, [account()])
@@ -329,17 +352,20 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.activate.side_effect = [EamsError("unavailable", "503")] * 2 + [None]
         self.select.side_effect = [EamsError("network", "timeout"), ("selected", "ok")]
         await run.run(lambda item: None)
+        self.assertEqual(self.enter.await_count, 2)
         self.assertEqual(self.activate.await_args_list, [call("8"), call("8"), call("9")])
         self.assertEqual(self.select.await_args_list, [call("9", "12")] * 2)
         self.assertEqual([c.status for c in run.courses], ["unavailable", "selected", "unavailable"])
         self.assertEqual([c.attempts for c in run.courses], [0, 2, 0])
+        self.assertEqual([c.receipts for c in run.courses], [[], ["network", "selected"], []])
 
     async def test_retry_after_pauses_the_account_even_when_a_choice_is_exhausted(self):
         run = Selection({"MAX_ATTEMPTS": 1}, [account()])
         self.select.side_effect = [EamsError("limited", "slow", 45)] + [("selected", "ok")] * 2
         run.wait = AsyncMock(return_value=True)
         await run.run(lambda item: None)
-        run.wait.assert_any_await(45)
+        self.assertEqual(run.wait.await_args_list, [call(45), call(0)])
+        self.assertEqual(self.select.await_args_list, [call("8", "10"), call("9", "12"), call("8", "11")])
         self.assertEqual([c.status for c in run.courses], ["limited", "selected", "selected"])
 
     async def test_only_consecutive_rate_limits_extend_the_account_gap(self):
@@ -351,6 +377,47 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         await run.run(lambda item: None)
         self.assertEqual(run.wait.await_args_list, [call(1), call(2), call(0), call(1), call(0), call(0)])
         self.assertEqual([c.status for c in run.courses], ["selected"] * 3)
+
+    async def test_one_accounts_cooldown_does_not_delay_another(self):
+        users = [account("A"), account("B")]
+        for user in users:
+            user["cookies"]["JSESSIONID"] = user["label"]
+            user["tables"] = [{"profileId": "8", "course_ids": ["10", "11"]}]
+        run = Selection({}, users)
+        paused, finished = asyncio.Event(), asyncio.Event()
+        requests = []
+
+        async def wait(seconds):
+            if seconds == 45:
+                paused.set()
+                await finished.wait()
+            return True
+
+        async def submit(client, profile, lesson):
+            label = client.user["label"]
+            if label == "B":
+                await paused.wait()
+            requests.append((label, profile, lesson))
+            if label == "A" and lesson == "10" and not paused.is_set():
+                raise EamsError("limited", "slow", 45)
+            return "selected", "ok"
+
+        def changed(item):
+            if (item.label, item.course_id, item.status) == ("B", "11", "selected"):
+                finished.set()
+
+        run.wait = AsyncMock(side_effect=wait)
+        with patch.object(Registrar, "select", submit):
+            async with asyncio.timeout(2):
+                await run.run(changed)
+        self.assertEqual(run.wait.await_args_list, [call(45), call(0), call(0)])
+        self.assertEqual(requests, [
+            ("A", "8", "10"), ("B", "8", "10"), ("B", "8", "11"),
+            ("A", "8", "11"), ("A", "8", "10"),
+        ])
+        self.assertEqual([c.receipts for c in run.courses], [
+            ["limited", "selected"], ["selected"], ["selected"], ["selected"],
+        ])
 
     async def test_progressive_order_is_shared_by_errors_and_full_replies(self):
         user = account()
@@ -367,8 +434,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.select.side_effect = submit
         await run.run(lambda item: None)
         self.assertEqual([c.args[1] for c in self.select.await_args_list], "a 1 a 2 a 3 a 4 5 a 6 7 a a b".split())
-        self.assertEqual(run.courses[0].previous, [(7, "full")])
-        self.assertEqual(run.courses[0].penalty, 1)
+        group = run.courses[0]
+        self.assertEqual((group.course_id, group.status, group.attempts, group.penalty), ("b", "selected", 8, 1))
+        self.assertEqual(group.previous, [(7, "full")])
+        self.assertEqual(group.receipts, ["network", "full", "unavailable"] + ["full"] * 4 + ["selected"])
 
     async def test_each_choice_has_fresh_attempts_and_penalty(self):
         user = account()
@@ -385,7 +454,10 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.select.side_effect = submit
         await run.run(lambda item: None)
         self.assertEqual([c.args[1] for c in self.select.await_args_list], "a 1 a 2 a a b 3 b 4 b c 5 6".split())
-        self.assertEqual(run.courses[0].previous, [(4, "full"), (7, "full")])
+        group = run.courses[0]
+        self.assertEqual((group.course_id, group.status, group.attempts), ("c", "selected", 8))
+        self.assertEqual(group.previous, [(4, "full"), (7, "full")])
+        self.assertEqual(group.receipts, ["full", "network", "closed", "full", "error", "full", "full", "selected"])
 
     async def test_accounts_in_parallel_and_drain_inflight(self):
         run = Selection({}, [account(), account("B")])
@@ -399,4 +471,6 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.select.side_effect = finish_in_flight
         async with asyncio.timeout(2):
             await run.run(lambda item: None)
+        self.assertEqual(self.select.await_args_list, [call("8", "10")] * 2)
         self.assertEqual([c.status for c in run.courses], ["selected", "stopped", "stopped"] * 2)
+        self.assertEqual([c.receipts for c in run.courses], [["selected"], [], []] * 2)

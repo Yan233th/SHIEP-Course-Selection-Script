@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from aiohttp_socks import ProxyError, ProxyTimeoutError
 
@@ -21,6 +21,8 @@ DECLINED = "preElect: false, defaultElected: false, elected: false"
 DUPLICATE = "选课失败:你已经选过测试课程甲(1)"
 CONFLICT = "选课失败:与以下课程冲突 :<dd>测试课程乙[0000002.01]</dd>"
 PERCENT_LIMIT = "操作失败:目前人数已经达到本次选课的百分比上限"
+NO_GROUP = "选课失败:匹配不到合适的授课对象组"
+CLASS_ONLY = "选课失败:只开放给:班级:测试甲班 测试乙班的学生"
 
 
 def batch_receipt(message, update, *, lesson_id=910001, operation=None):
@@ -90,11 +92,15 @@ class CourseDataTests(unittest.TestCase):
         )
         data = parse_course_json("var count = {123:{sc:'02',lc:5}};", dict)
         row = course_info(rows[0])
-        self.assertEqual(row["name"], 'O\'Hare, "A:B"')
-        self.assertEqual(row["id"], "123")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["schedules"], [{"day": 2}])
+        self.assertEqual(row, {
+            "id": "123", "name": 'O\'Hare, "A:B"', "teacher": "甲", "credits": "2", "no": "", "type": "",
+        })
         self.assertEqual(seat_counts(data)[row["id"]], {"enrolled": 2, "limit": 5})
-        self.assertEqual(filter_courses([row], "teacher=甲"), [row])
-        self.assertEqual(filter_courses([row], "HARE"), [row])
+        other = {"id": "124", "name": "甲", "teacher": "Hare"}
+        self.assertEqual(filter_courses([other, row], "teacher=甲"), [row])
+        self.assertEqual(filter_courses([other, row], "HARE"), [row])
 
     def test_unknown_enrollment(self):
         for value in (None, -1, False, "N/A", "3.4"):
@@ -109,23 +115,32 @@ class CourseDataTests(unittest.TestCase):
         self.assertEqual(filter_courses(tables, "profileId=2"), [tables[1]])
 
     def test_login_and_throttle_are_distinct(self):
-        for status, text, code in [
-            (302, "", "expired"),
-            (200, '<input type="password">', "expired"),
-            (200, "<div>您的会话已经被过期，请再次登录</div>", "expired"),
-            (200, "会话已过期", "expired"),
-            (429, "", "limited"),
-            (200, "过快点击", "limited"),
-            (503, "", "unavailable"),
-            (400, "Bad request", "error"),
-            (408, "", "unavailable"),
-            (500, "", "unavailable"),
-            (502, "", "unavailable"),
-            (504, "", "unavailable"),
+        for status, text, code, transient, delay in [
+            (302, "", "expired", False, 0),
+            (401, "", "expired", False, 0),
+            (403, "", "expired", False, 0),
+            (200, '<input type="password">', "expired", False, 0),
+            (200, "<div>您的会话已经被过期，请再次登录</div>", "expired", False, 0),
+            (200, "会话已过期", "expired", False, 0),
+            (429, "", "limited", True, 2),
+            (200, "过快点击", "limited", True, 2),
+            (503, "", "unavailable", True, 2),
+            (400, "Bad request", "error", False, 2),
+            (408, "", "unavailable", True, 2),
+            (500, "", "unavailable", True, 2),
+            (502, "", "unavailable", True, 2),
+            (504, "", "unavailable", True, 2),
+            (204, "", "unknown", False, 2),
         ]:
-            with self.assertRaises(EamsError) as caught:
-                check_response(status, text, 2, submitting=True)
-            self.assertEqual(caught.exception.code, code)
+            with self.subTest(status=status, text=text):
+                with self.assertRaises(EamsError) as caught:
+                    check_response(status, text, 2, submitting=True)
+                error = caught.exception
+                self.assertEqual((error.code, error.transient, error.retry_after), (code, transient, delay))
+        with self.assertRaises(EamsError) as caught:
+            check_response(500, "", 5, submitting=False)
+        error = caught.exception
+        self.assertEqual((error.code, error.transient, error.retry_after), ("error", True, 5))
         self.assertEqual(retry_after("12"), 12)
         self.assertEqual(retry_after("invalid"), 0)
 
@@ -144,8 +159,11 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         response.headers = {"Content-Type": "text/html; charset=utf-8"}
         response.text.return_value = receipt
         self.assertEqual(await registrar.select("8", "910001"), ("selected", "Enrolled"))
+        registrar.session.request.assert_called_once()
         request = registrar.session.request.call_args
         self.assertEqual(request.args, ("POST", registrar.base + "!batchOperator.action"))
+        self.assertIs(request.kwargs["allow_redirects"], False)
+        self.assertEqual(request.kwargs["timeout"].total, 1.5)
         self.assertEqual(request.kwargs["params"], {"profileId": "8"})
         self.assertEqual(request.kwargs["data"], {"optype": "true", "operator0": "910001:true:0"})
 
@@ -159,6 +177,9 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             batch_receipt("选课成功，请查看课表", withdrawn),
             batch_receipt("选课失败:名额已满，请稍后再试", enrolled),
             batch_receipt("选课成功", "virtualCost: 0, preElect: false, defaultElected: true, elected: false"),
+            batch_receipt("选课成功", "defaultElected: true"),
+            batch_receipt("选课成功", "elected: true, elected: false"),
+            receipt + batch_receipt("选课成功", enrolled, lesson_id=910002),
             batch_receipt("退课成功", enrolled),
             batch_receipt("未选课成功", enrolled),
             batch_receipt("选课成功，学分已达上限", enrolled),
@@ -168,6 +189,7 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
+                self.assertFalse(caught.exception.transient)
 
     async def test_inconsistent_duplicate_receipts_are_unconfirmed(self):
         registrar = Registrar({}, {})
@@ -185,50 +207,71 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
                 self.assertEqual(caught.exception.code, "unknown")
+                self.assertFalse(caught.exception.transient)
 
-    async def test_duplicate_submission_stops_after_one_attempt_in_either_section(self):
+    async def test_only_the_held_section_completes_the_group(self):
         user = {
             "cookies": {"JSESSIONID": "example", "SERVERNAME": "example"},
-            "tables": [{"profileId": "8", "course_ids": ["910001"]}],
+            "tables": [{"profileId": "8", "course_ids": [["910001", "910003"]]}],
         }
+        def submit(lesson):
+            return call("!batchOperator.action", params={"profileId": "8"},
+                        data={"optype": "true", "operator0": f"{lesson}:true:0"}, timeout=1.5)
+
         # The same failure update sets elected:false even when the requested section is held.
-        for held, message in (
-            ("910001", DUPLICATE),
-            ("910002", DUPLICATE),
-            ("910002", DUPLICATE + "了，请勿重复选课"),
-            ("910002", "选课失败:您已选过了《测试课程甲(1)》"),
+        for held, message, expected in (
+            ("910001", DUPLICATE, "already"),
+            ("910002", DUPLICATE, "rejected"),
+            ("910002", DUPLICATE + "了，请勿重复选课", "rejected"),
+            ("910002", "选课失败:您已选过了《测试课程甲(1)》", "rejected"),
         ):
             page = f'<script>var electedIds = {{}}; electedIds["l{held}"] = true;</script>'
-            replies = {
-                ".action": "<p>Entry</p>",
-                "!defaultPage.action": page,
-                "!batchOperator.action": batch_receipt(message, DECLINED),
-            }
             with self.subTest(held=held, message=message), patch.object(Registrar, "request") as request:
-                request.side_effect = lambda suffix, **kwargs: (replies[suffix], 0)
+                request.side_effect = [
+                    ("<p>Entry</p>", 0), (page, 0),
+                    (batch_receipt(message, DECLINED), 0),
+                    (batch_receipt("选课成功", "elected: true", lesson_id=910003), 0),
+                ]
                 job = Selection({"MAX_ATTEMPTS": 2}, [user])
                 await job.run(lambda item: None)
                 course, = job.courses
-                self.assertEqual(course.attempts, 1)
-                self.assertNotEqual(course.status, "selected")
-                if held != course.course_id:
-                    self.assertEqual(course.status, "rejected")
+                calls = [call(".action"), call("!defaultPage.action", params={"electionProfile.id": "8"}),
+                         submit("910001")]
+                if expected == "already":
+                    self.assertEqual(course.receipts, ["already"])
+                    self.assertEqual((course.course_id, course.status, course.attempts), ("910001", "already", 1))
+                    self.assertEqual(course.previous, [])
+                else:
+                    calls.append(submit("910003"))
+                    self.assertEqual(course.receipts, ["rejected", "selected"])
+                    self.assertEqual((course.course_id, course.status, course.attempts), ("910003", "selected", 2))
+                    self.assertEqual(course.previous, [(1, "rejected")])
+                self.assertEqual(request.await_args_list, calls)
 
-    async def test_conflict_and_combined_refusals_do_not_confirm_enrollment(self):
+    async def test_lesson_restrictions_take_priority_over_a_capacity_notice(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock()
-        for operation, message in (
-            (None, CONFLICT),
-            (PERCENT_LIMIT, CONFLICT),
-            (PERCENT_LIMIT, "选课失败:匹配不到合适的授课对象组"),
-            (PERCENT_LIMIT, "选课失败:只开放给:班级:测试甲班 测试乙班的学生"),
+        for message, operation, expected in (
+            (CONFLICT, None, "conflict"),
+            (CONFLICT, PERCENT_LIMIT, "conflict"),
+            (NO_GROUP, None, "rejected"),
+            (NO_GROUP, PERCENT_LIMIT, "rejected"),
+            (CLASS_ONLY, None, "rejected"),
+            (CLASS_ONLY, PERCENT_LIMIT, "rejected"),
         ):
             with self.subTest(operation=operation, message=message):
                 registrar.request.return_value = batch_receipt(message, DECLINED, operation=operation), 0
                 with self.assertRaises(EamsError) as caught:
                     await registrar.select("8", "910001")
-                if not operation:
-                    self.assertEqual(caught.exception.code, "conflict")
+                self.assertEqual(caught.exception.code, expected)
+                self.assertFalse(caught.exception.transient)
+
+    async def test_capacity_notice_alone_is_full(self):
+        registrar = Registrar({}, {})
+        registrar.request = AsyncMock(return_value=(f"<table><tr><td>{PERCENT_LIMIT}</td></tr></table>", 0))
+        with self.assertRaises(EamsError) as caught:
+            await registrar.select("8", "910001")
+        self.assertEqual(caught.exception.code, "full")
 
     async def test_proxy_destination_failures_retry_but_access_denials_stop(self):
         registrar = Registrar({}, {})
@@ -269,7 +312,12 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
     async def test_blank_pages_are_not_valid_sessions(self):
         registrar = Registrar({}, {})
         registrar.request = AsyncMock(return_value=("  ", 0))
-        with self.assertRaises(EamsError):
-            await registrar.enter()
-        with self.assertRaises(EamsError):
-            await registrar.activate("123")
+        for method, args in ((registrar.enter, ()), (registrar.activate, ("123",))):
+            with self.subTest(method=method.__name__):
+                with self.assertRaises(EamsError) as caught:
+                    await method(*args)
+                self.assertEqual(caught.exception.code, "invalid")
+                self.assertFalse(caught.exception.transient)
+        self.assertEqual(registrar.request.await_args_list, [
+            call(".action"), call("!defaultPage.action", params={"electionProfile.id": "123"}),
+        ])
